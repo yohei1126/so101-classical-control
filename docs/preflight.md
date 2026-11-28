@@ -10,7 +10,7 @@ ACT is compared with classical control on the real robot only (this is the scope
 
 - Every value has a source (a repository path, a PR or Issue, or a public document) in the file's `sources` table.
 - A value without a source stays `null` and has a `pending` entry with status `保留` and a reason. The validator lists them and never fills them in.
-- Currently pending (`uv run python -m so101_classical_control.eval.preflight_cli validate-conditions`): the real sponge and paper placement of layout39, the real start pose, the real success criterion, the time limit, the real control rate, and the real calibration reference.
+- Real-robot values recovered for Issue #36 (see the `sources` table in the file): the 2026-10-26 table layout (public commit `60bfe8013c5c4f170817e1231a6120c8f48c3cd1`), the commanded home pose from `lerobot-hw/scripts/home_arm.py`, the visual success rule, a 30 s episode limit, a 30 Hz control loop, and the LeRobot follower calibration path and SHA-256. The course report and notes were read from a local checkout; `GH_TOKEN_YOHEI1126` cannot read that repository on GitHub (HTTP 404).
 
 ## Run records
 
@@ -23,7 +23,7 @@ ACT is compared with classical control on the real robot only (this is the scope
 
 ## Importing the Applied1 ACT results (pending)
 
-The Applied1 ACT real-robot results are on Yohei's Mac under `~/work/lerobot-hw` (for example `outputs/real_eval_layout39_20261030`). They are not read here. `eval/act_import.py` holds the field mapping from those results to a run record; its open rows are marked 保留, and `import_act_real_eval` raises `ImportPending`. Filling it needs the Mac online.
+`eval/act_import.py` reads the 2026-10-30 live-log format (`act_live_YYYYMMDD_HHMMSS.log`) and writes ordinary run records. On the hardware workspace the logs are `lerobot-hw/outputs/logs/`; the evaluation folder `lerobot-hw/outputs/real_eval_layout39_20261030` holds checkpoint scores and videos. The logs record fps, episode_time_s, steps, inference times, and a measured start pose; they do not record a success flag, a duration field, or final sponge/paper positions. Per-trial success comes from an optional `trials.json` sidecar. `import_act_real_eval` raises `ImportPending` only when the source directory is missing. Command: `so101-preflight import-act --source <dir> --out <dir>`.
 
 ## Preflight checks
 

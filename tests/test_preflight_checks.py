@@ -221,7 +221,7 @@ def test_every_check_cites_a_recorded_incident(tmp_path: Path) -> None:
 # --- comparable.*: Issues #24, #35, PRs #28/#29 --------------------------------------------
 
 
-def test_identical_conditions_are_comparable_except_pending_values(tmp_path: Path) -> None:
+def test_identical_conditions_are_comparable_when_the_file_is_complete(tmp_path: Path) -> None:
     a = make_record(tmp_path, environment="so101_real", runner_kind="act", run_id="a")
     b = make_record(tmp_path, environment="so101_real", runner_kind="classical", run_id="b")
     results = check_runs_comparable(a, b, load_conditions())
@@ -229,8 +229,8 @@ def test_identical_conditions_are_comparable_except_pending_values(tmp_path: Pat
     assert by_id["comparable.task"] is Status.PASS
     assert by_id["comparable.condition"] is Status.PASS
     assert by_id["comparable.environment"] is Status.PASS
-    assert by_id["comparable.conditions_complete"] is Status.PENDING
-    assert overall_status(results) is Status.PENDING
+    assert by_id["comparable.conditions_complete"] is Status.PASS
+    assert overall_status(results) is Status.PASS
 
 
 def test_a_different_condition_file_is_not_comparable(tmp_path: Path) -> None:

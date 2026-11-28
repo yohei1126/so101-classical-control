@@ -1,0 +1,14 @@
+{
+  "_comment": "Per-trial success copied from PhysicalAI-Applied1-202609/notes/live_act_20261030.ja.md at commit 01a4ba508eee70d021b1b87c46e27d3b7bb65813. L2 was 3/3 (this file includes trial01). L3 trial01 is the recorded failure. The synthetic 20990101 log is not a real trial.",
+  "act_live_20261030_051423.log": {
+    "success": true,
+    "setting": "L2",
+    "trial": "trial01"
+  },
+  "act_live_20261030_051750.log": {
+    "success": false,
+    "setting": "L3",
+    "trial": "trial01",
+    "note": "recorded as a failure in the 2026-10-30 notes and in the video filename"
+  }
+}

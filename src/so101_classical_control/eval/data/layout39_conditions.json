@@ -5,7 +5,52 @@
     "layout": "layout39"
   },
   "layout_geometry": {
-    "real_sponge_paper_placement": null
+    "real_sponge_paper_placement": {
+      "sot_id": "2026-10-26",
+      "table_width_cm": 140.0,
+      "table_depth_cm": 70.0,
+      "paper": {
+        "from_right_cm": 69.0,
+        "from_front_cm": 27.0,
+        "width_cm": 20.0,
+        "depth_cm": 30.0,
+        "orientation": "portrait"
+      },
+      "sponge": {
+        "from_right_cm": 54.0,
+        "from_front_cm": 44.0,
+        "width_cm": 6.0,
+        "depth_cm": 11.0,
+        "orientation": "portrait"
+      },
+      "leader_base": {
+        "from_left_cm": 27.0,
+        "from_right_cm": 101.0
+      },
+      "follower_base": {
+        "from_left_cm": 68.0,
+        "from_left_is_approximate": true,
+        "from_right_cm": 61.0
+      },
+      "top_camera": {
+        "from_right_cm": 0.0,
+        "from_front_cm": 16.0
+      },
+      "sim_frame_xy_m": {
+        "paper": [
+          0.27,
+          0.025
+        ],
+        "sponge": [
+          0.44,
+          -0.125
+        ],
+        "top_camera": [
+          0.16,
+          -0.665
+        ]
+      }
+    }
   },
   "initial_pose": {
     "sim_joint_positions_rad": {
@@ -16,7 +61,27 @@
       "wrist_roll": 0.0,
       "gripper": 0.0
     },
-    "real_joint_positions_rad": null
+    "real_commanded_home": {
+      "unit": "deg_and_gripper_pos",
+      "joint_names": [
+        "shoulder_pan",
+        "shoulder_lift",
+        "elbow_flex",
+        "wrist_flex",
+        "wrist_roll",
+        "gripper"
+      ],
+      "values": {
+        "shoulder_pan": -4.0,
+        "shoulder_lift": -67.0,
+        "elbow_flex": 92.0,
+        "wrist_flex": 64.0,
+        "wrist_roll": -9.0,
+        "gripper": 32.0
+      },
+      "arm_unit": "deg",
+      "gripper_unit": "lerobot_gripper_pos_0_100"
+    }
   },
   "goal": {
     "description": "Pick the sponge and place it on the paper.",
@@ -32,20 +97,30 @@
       ],
       "rest_height_m": 0.05
     },
-    "real_success": null
+    "real_success": {
+      "rule": "visual: the sponge was grasped and placed stably on the target white paper",
+      "method": "human observation of the rollout video; no motion capture",
+      "not_used": "the simulation alignment thresholds of 25 mm and 15 deg"
+    }
   },
-  "time_limit_s": null,
+  "time_limit_s": 30.0,
   "control": {
     "sim_frame_dt_s": 0.02,
     "sim_model_timestep_s": 0.005,
-    "real_hz": null
+    "real_hz": 30.0
   },
   "mjcf": {
     "path": "sim/assets/sponge_paper_scene.xml"
   },
   "calibration": {
     "sim_reference": "docs/calibration.md",
-    "real_reference": null
+    "real_reference": {
+      "kind": "lerobot_so_follower",
+      "id": "follower",
+      "path": ".cache/huggingface/lerobot/calibration/robots/so_follower/follower.json",
+      "sha256": "5bf21669ba83b497d5e1eb4d0afd54705c5dd55182beb6432f2d250a3f59f333",
+      "file_mtime_recorded": "2026-10-17T23:01:00+08:00"
+    }
   },
   "policy": {
     "act": {
@@ -65,38 +140,13 @@
     "calibration.sim_reference": "docs/calibration.md: hand-eye and camera-to-base calibration in simulation (Issues #8, #9).",
     "policy.act.name": "Applied1 ACT policy to compare against, exactly as it is (Applied2 scope statement).",
     "policy.act.hf_archive": "Applied1 ACT archive on Hugging Face (private; named in the Applied2 scope statement).",
-    "policy.act.retrain": "Applied2 scope: ACT is not retrained."
+    "policy.act.retrain": "Applied2 scope: ACT is not retrained.",
+    "layout_geometry.real_sponge_paper_placement": "Measured 2026-10-26 ~00:36 SGT layout used for layout39 recording and the 2026-10-30 real-robot eval. Public source: https://github.com/yohei1126/lerobot-so101-pick-and-place commit 60bfe8013c5c4f170817e1231a6120c8f48c3cd1, port_pick_align/src/port_pick_align/simulation/table_layout.py (TABLE_* , PAPER_* , SPONGE_* , FOLLOWER_* , LEADER_* , TOP_CAMERA_* , SOT_ID) and the same numbers in docs/real_robot_bringup.ja.md section 現行テーブル配置（2026-10-26） and docs/hardware.ja.md. Confirmed as the layout of the 2026-10-30 eval in PhysicalAI-Applied1-202609/notes/live_act_20261030.ja.md at commit 01a4ba508eee70d021b1b87c46e27d3b7bb65813 (course repo; GH_TOKEN_YOHEI1126 cannot read it on GitHub, HTTP 404).",
+    "initial_pose.real_commanded_home": "Commanded recording-start / pre-eval home pose. Values and joint order from lerobot-hw/scripts/home_arm.py TARGET = [-4.0, -67.0, 92.0, 64.0, -9.0, 32.0], with JOINTS from lerobot-hw/scripts/real_common.py and use_degrees=True; the five arm joints are degrees, gripper is LeRobot gripper.pos on a 0-100 scale. The public protocol at lerobot-so101-pick-and-place commit 60bfe8013c5c4f170817e1231a6120c8f48c3cd1, docs/real_eval_protocol.ja.md, runs scripts/home_arm.sh --live (which executes that TARGET) before a live eval. Measured frame-0 states in the 2026-10-30 logs sit near this target but are not identical to it; those measured values are not averaged here.",
+    "goal.real_success": "Human visual judgment: whether the sponge was grasped and placed stably on the target white paper; no millimetre-level external tracker. PhysicalAI-Applied1-202609/report/説明資料_PAI最終課題_yohei1126.ja.md at commit 3ab755ba09b477c929e357081eae8bf1ff39b835 (the official Applied1 report), and the fact log PhysicalAI-Applied1-202609/notes/live_act_20261030.ja.md at commit 01a4ba508eee70d021b1b87c46e27d3b7bb65813 ('成功の定義は、スポンジを把持して紙の上に置くこと'). The simulation thresholds 25 mm / 15 deg are not the real-robot rule (same report section). The course repo was not readable with GH_TOKEN_YOHEI1126 on GitHub (HTTP 404); the files were read from the local course workspace.",
+    "time_limit_s": "episode_time_s 30, the limit used by every 2026-10-30 layout39 live trial. PhysicalAI-Applied1-202609/notes/live_act_20261030.ja.md at commit 01a4ba508eee70d021b1b87c46e27d3b7bb65813 ('共通設定: episode_time_s 30'), and the [args] line of each lerobot-hw/outputs/logs/act_live_20261030_*.log (episode_time_s: 30.0). Public deploy examples that use 15 s are not this eval.",
+    "control.real_hz": "30 Hz control loop used by the 2026-10-30 layout39 live trials (period = 1/fps in the runner). PhysicalAI-Applied1-202609/notes/live_act_20261030.ja.md at commit 01a4ba508eee70d021b1b87c46e27d3b7bb65813 ('共通設定: ... fps 30'), and [args] fps: 30.0 in lerobot-hw/outputs/logs/act_live_20261030_*.log. The same rate is the design value commands.rate_hz / cameras fps in lerobot-so101-pick-and-place commit 60bfe8013c5c4f170817e1231a6120c8f48c3cd1 configs/contract.yaml.",
+    "calibration.real_reference": "LeRobot SO-101 follower calibration loaded with robot_id='follower' (the id in every 2026-10-30 [args] line). File .cache/huggingface/lerobot/calibration/robots/so_follower/follower.json, SHA-256 5bf21669ba83b497d5e1eb4d0afd54705c5dd55182beb6432f2d250a3f59f333, mtime 2026-10-17 23:01 (Asia/Singapore), which is before the 2026-10-30 eval. The path convention is documented in lerobot-so101-pick-and-place commit 60bfe8013c5c4f170817e1231a6120c8f48c3cd1, docs/real_robot_bringup.ja.md (キャリブレーション). The JSON itself is not vendored here."
   },
-  "pending": [
-    {
-      "path": "layout_geometry.real_sponge_paper_placement",
-      "status": "保留",
-      "reason": "The real-desk sponge and paper placement that defines layout39 is not recorded in this repository (Issue #25 is the open real-to-sim scene alignment)."
-    },
-    {
-      "path": "initial_pose.real_joint_positions_rad",
-      "status": "保留",
-      "reason": "The real-robot start pose used by the Applied1 ACT evaluation is not recorded in this repository."
-    },
-    {
-      "path": "goal.real_success",
-      "status": "保留",
-      "reason": "The real-robot success criterion of the Applied1 evaluation is not recorded in this repository."
-    },
-    {
-      "path": "time_limit_s",
-      "status": "保留",
-      "reason": "No time limit for the layout39 evaluation is recorded in this repository."
-    },
-    {
-      "path": "control.real_hz",
-      "status": "保留",
-      "reason": "The control rate of the ACT real-robot runs is not recorded in this repository."
-    },
-    {
-      "path": "calibration.real_reference",
-      "status": "保留",
-      "reason": "No real-robot calibration artifact exists in this repository yet; real calibration follows in January (docs/roadmap.md)."
-    }
-  ]
+  "pending": []
 }

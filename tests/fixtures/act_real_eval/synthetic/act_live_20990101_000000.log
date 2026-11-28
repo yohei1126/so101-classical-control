@@ -1,0 +1,8 @@
+# Synthetic fixture. Numbers are made up for parser coverage; they are not
+# measurements. The date is in the future so it cannot be mistaken for a real run.
+[log] synthetic
+[args] {'live': True, 'dry_run': False, 'port': '/dev/tty.usbmodemTEST', 'robot_id': 'follower', 'top_index': 1, 'wrist_index': 0, 'width': 640, 'height': 480, 'episode_time_s': 10.0, 'fps': 30.0, 'max_delta_deg': 3.0, 'max_delta_gripper': 5.0, 'max_relative_target': 5.0, 'device': 'cpu', 'print_every': 1, 'save_video': None, 'checkpoint': PosixPath('synthetic/last.pt'), 'dataset': PosixPath('synthetic/dataset'), 'n_action_steps': 10, 'temporal_ensemble': False, 'temporal_ensemble_k': 0.01, 'offline_check': False, 'offline_frames': 24}
+[act] loaded synthetic/last.pt step=1 val_l1=0.0 chunk=30 arch=full
+[LIVE] 0000 state  shoul=  +0.00 shoul= +0.00 elbow= +0.00 wrist= +0.00 wrist=  +0.00 gripp= +0.00
+[video] saved synthetic/video.mp4
+[done] steps=1 infer_ms mean=1.0 p50=1.0 max=1.0 (max = replan steps)

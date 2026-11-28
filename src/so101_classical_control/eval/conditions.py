@@ -48,7 +48,7 @@ REQUIRED_PATHS: Final[tuple[str, ...]] = (
     "task.layout",
     "layout_geometry.real_sponge_paper_placement",
     "initial_pose.sim_joint_positions_rad",
-    "initial_pose.real_joint_positions_rad",
+    "initial_pose.real_commanded_home",
     "goal.description",
     "goal.sim_success",
     "goal.real_success",

@@ -1,0 +1,12 @@
+# Fixture copied from lerobot-hw/outputs/logs/act_live_20261030_051423.log
+# (L2 trial01, 2026-10-30). Only the header, first state, video, and [done]
+# lines are kept. Absolute home directories and the serial port were replaced.
+# Joint values, fps, episode_time_s, steps, and infer_ms are copied as written.
+[log] lerobot-hw/outputs/logs/act_live_20261030_051423.log
+[args] {'live': True, 'dry_run': False, 'port': '/dev/tty.usbmodemTEST', 'robot_id': 'follower', 'top_index': 1, 'wrist_index': 0, 'width': 640, 'height': 480, 'episode_time_s': 30.0, 'fps': 30.0, 'max_delta_deg': 3.0, 'max_delta_gripper': 5.0, 'max_relative_target': 5.0, 'device': 'mps', 'print_every': 1, 'save_video': None, 'checkpoint': PosixPath('lerobot-hw/outputs/act_so101_layout39_lighttrim_40_mix0.5_20261028/step_22500.pt'), 'dataset': PosixPath('lerobot-hw/datasets/so101_pick_sponge_main_20261023_clean28'), 'n_action_steps': 10, 'temporal_ensemble': False, 'temporal_ensemble_k': 0.01, 'offline_check': False, 'offline_frames': 24}
+[act] loaded lerobot-hw/outputs/act_so101_layout39_lighttrim_40_mix0.5_20261028/step_22500.pt step=22500 val_l1=4.878780555725098 chunk=30 arch=full
+[mode] LIVE (motors WILL move; hand on 12V switch)
+[video] save_video=True
+[LIVE] 0000 state  shoul=  -3.65 shoul= -66.73 elbow= +92.31 wrist= +63.87 wrist=  -8.75 gripp= +32.28
+[video] saved lerobot-hw/outputs/rollouts/act_20261030_051425.mp4
+[done] steps=770 infer_ms mean=4.8 p50=0.0 max=259.7 (max = replan steps)

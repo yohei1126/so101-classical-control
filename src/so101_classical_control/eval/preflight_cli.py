@@ -27,9 +27,10 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
+from .act_import import import_act_real_eval
 from .conditions import DEFAULT_CONDITIONS_PATH, load_conditions, validate_conditions
 from .preflight import CheckResult, Status, check_run, check_runs_comparable, overall_status
-from .run_log import load_record
+from .run_log import load_record, write_record
 
 
 def _print_results(results: Sequence[CheckResult]) -> None:
@@ -101,6 +102,17 @@ def _cmd_compare(args: argparse.Namespace) -> int:
     return _exit_code(results, args.strict)
 
 
+def _cmd_import_act(args: argparse.Namespace) -> int:
+    records = import_act_real_eval(args.source, logs_dir=args.logs_dir, trials_path=args.trials)
+    args.out.mkdir(parents=True, exist_ok=True)
+    for record in records:
+        path = write_record(record, args.out)
+        success = record["metrics"]["success"]
+        print(f"wrote {path.name} success={success!s} steps={record['metrics']['logged_steps']}")
+    print(f"imported {len(records)} run record(s)")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Build the argument parser."""
     parser = argparse.ArgumentParser(prog="so101-preflight", description=__doc__.split("\n")[0])
@@ -134,6 +146,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_cmp.add_argument("--a", type=Path, required=True)
     p_cmp.add_argument("--b", type=Path, required=True)
     p_cmp.set_defaults(handler=_cmd_compare)
+
+    p_imp = sub.add_parser("import-act", help="import ACT live-eval logs as run records")
+    p_imp.add_argument("--source", type=Path, required=True, help="eval folder or log folder")
+    p_imp.add_argument("--logs-dir", type=Path, default=None)
+    p_imp.add_argument("--trials", type=Path, default=None, help="optional trials.json sidecar")
+    p_imp.add_argument("--out", type=Path, required=True, help="directory for run-record JSON")
+    p_imp.set_defaults(handler=_cmd_import_act)
+
     return parser
 
 

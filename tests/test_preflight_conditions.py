@@ -9,7 +9,6 @@ import pytest
 
 from so101_classical_control.eval.conditions import (
     DEFAULT_CONDITIONS_PATH,
-    PENDING_STATUS,
     file_sha256,
     load_conditions,
     lookup,
@@ -19,14 +18,9 @@ from so101_classical_control.eval.conditions import (
 from so101_classical_control.sim import l03_demo
 from so101_classical_control.sim.backend import SimBackend
 
-EXPECTED_PENDING = {
-    "layout_geometry.real_sponge_paper_placement",
-    "initial_pose.real_joint_positions_rad",
-    "goal.real_success",
-    "time_limit_s",
-    "control.real_hz",
-    "calibration.real_reference",
-}
+# The six real-robot fields were filled from public commit 60bfe80 and the
+# Applied1 notes/report (local course repo); the shipped file should be complete.
+EXPECTED_PENDING: set[str] = set()
 
 
 @pytest.fixture
@@ -34,19 +28,37 @@ def conditions() -> dict:
     return load_conditions()
 
 
-def test_shipped_file_is_valid_and_reports_its_pending_values(conditions) -> None:
+def test_shipped_file_is_valid_and_complete(conditions) -> None:
     report = validate_conditions(conditions)
     assert report.errors == ()
     assert report.ok
-    assert {item.path for item in report.pending} == EXPECTED_PENDING
-    assert not report.complete
-    assert all(item.reason for item in report.pending)
-    assert all(entry["status"] == PENDING_STATUS for entry in conditions["pending"])
+    assert report.pending == ()
+    assert report.complete
+    assert conditions["pending"] == []
 
 
-def test_pending_values_are_null_not_guesses(conditions) -> None:
-    for path in EXPECTED_PENDING:
-        assert lookup(conditions, path) is None
+def test_real_values_are_the_sourced_numbers_not_radians_inventions(conditions) -> None:
+    home = lookup(conditions, "initial_pose.real_commanded_home")
+    assert home["arm_unit"] == "deg"
+    assert home["values"] == {
+        "shoulder_pan": -4.0,
+        "shoulder_lift": -67.0,
+        "elbow_flex": 92.0,
+        "wrist_flex": 64.0,
+        "wrist_roll": -9.0,
+        "gripper": 32.0,
+    }
+    # Must not look like a silent deg-to-rad conversion of the home target.
+    assert home["values"]["shoulder_lift"] == -67.0
+    placement = lookup(conditions, "layout_geometry.real_sponge_paper_placement")
+    assert placement["table_width_cm"] == 140.0
+    assert placement["paper"]["from_right_cm"] == 69.0
+    assert placement["sponge"]["from_front_cm"] == 44.0
+    assert placement["sim_frame_xy_m"]["sponge"] == [0.44, -0.125]
+    assert lookup(conditions, "time_limit_s") == 30.0
+    assert lookup(conditions, "control.real_hz") == 30.0
+    assert lookup(conditions, "calibration.real_reference")["sha256"].startswith("5bf21669")
+    assert "visual" in lookup(conditions, "goal.real_success")["rule"]
 
 
 def test_hash_of_condition_file_is_stable() -> None:
@@ -61,21 +73,25 @@ def test_value_without_source_is_an_error(conditions) -> None:
 
 
 def test_null_without_pending_entry_is_an_error(conditions) -> None:
-    conditions["pending"] = [p for p in conditions["pending"] if p["path"] != "time_limit_s"]
+    conditions["time_limit_s"] = None
     errors = validate_conditions(conditions).errors
     assert any("time_limit_s is null but has no pending" in e for e in errors)
 
 
 def test_filled_value_with_leftover_pending_entry_is_an_error(conditions) -> None:
-    conditions["time_limit_s"] = 30
+    conditions["pending"] = [{"path": "time_limit_s", "status": "保留", "reason": "stale entry"}]
     errors = validate_conditions(conditions).errors
     assert any("time_limit_s is filled in" in e for e in errors)
 
 
 def test_pending_entry_needs_status_and_reason(conditions) -> None:
     broken = copy.deepcopy(conditions)
-    broken["pending"][0]["status"] = "TODO"
-    broken["pending"][1]["reason"] = " "
+    broken["time_limit_s"] = None
+    broken["control"]["real_hz"] = None
+    broken["pending"] = [
+        {"path": "time_limit_s", "status": "TODO", "reason": "x"},
+        {"path": "control.real_hz", "status": "保留", "reason": " "},
+    ]
     errors = validate_conditions(broken).errors
     assert any("status must be" in e for e in errors)
     assert any("a reason is required" in e for e in errors)
@@ -98,18 +114,11 @@ def test_sim_timestep_must_be_a_positive_number(conditions, bad) -> None:
     assert validate_conditions(conditions).errors
 
 
-def test_filling_every_pending_value_makes_the_file_complete(conditions) -> None:
-    # A synthetic completion that only exercises the validator, not real data.
-    conditions["pending"] = []
-    conditions["layout_geometry"]["real_sponge_paper_placement"] = "x"
-    conditions["initial_pose"]["real_joint_positions_rad"] = [0.0]
-    conditions["goal"]["real_success"] = "x"
-    conditions["time_limit_s"] = 1
-    conditions["control"]["real_hz"] = 1
-    conditions["calibration"]["real_reference"] = "x"
-    for path in EXPECTED_PENDING:
-        conditions["sources"][path] = "test"
-    assert validate_conditions(conditions).complete
+def test_clearing_a_sourced_value_without_a_pending_entry_is_an_error(conditions) -> None:
+    conditions["time_limit_s"] = None
+    errors = validate_conditions(conditions).errors
+    assert any("time_limit_s is null but has no pending" in e for e in errors)
+    assert not validate_conditions(conditions).complete
 
 
 def test_sim_initial_pose_is_what_simbackend_starts_with(conditions) -> None:

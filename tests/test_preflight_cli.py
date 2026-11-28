@@ -12,15 +12,15 @@ from so101_classical_control.eval.preflight_cli import main
 from so101_classical_control.eval.run_log import Unavailable, write_record
 
 
-def test_validate_conditions_reports_pending_and_exits_zero(capsys) -> None:
+def test_validate_conditions_is_complete_and_exits_zero(capsys) -> None:
     assert main(["validate-conditions"]) == 0
     out = capsys.readouterr().out
-    assert "[PENDING] time_limit_s: 保留" in out
-    assert "valid: True; pending values: 6" in out
+    assert "[PENDING]" not in out
+    assert "valid: True; pending values: 0" in out
 
 
-def test_strict_turns_pending_into_failure() -> None:
-    assert main(["validate-conditions", "--strict"]) == 1
+def test_strict_still_succeeds_when_nothing_is_pending() -> None:
+    assert main(["validate-conditions", "--strict"]) == 0
 
 
 def test_invalid_condition_file_exits_one(tmp_path: Path, capsys) -> None:
@@ -76,7 +76,7 @@ def test_compare_two_records(tmp_path: Path, capsys) -> None:
     a = write_record(make_record(tmp_path, run_id="a"), tmp_path / "runs")
     b = write_record(make_record(tmp_path, run_id="b"), tmp_path / "runs")
     assert main(["compare", "--a", str(a), "--b", str(b)]) == 0
-    assert main(["compare", "--a", str(a), "--b", str(b), "--strict"]) == 1  # pending 保留
+    assert main(["compare", "--a", str(a), "--b", str(b), "--strict"]) == 0
     assert "comparable.conditions_complete" in capsys.readouterr().out
 
 
@@ -110,3 +110,12 @@ def test_a_null_trajectory_cell_is_reported_not_a_traceback(tmp_path: Path, caps
     )
     assert main(["check-run", "--record", str(record_path), "--trajectory", str(trajectory)]) == 1
     assert "overall: fail" in capsys.readouterr().out
+
+
+def test_import_act_writes_run_records(tmp_path: Path, capsys) -> None:
+    source = Path(__file__).resolve().parent / "fixtures" / "act_real_eval"
+    out = tmp_path / "imported"
+    assert main(["import-act", "--source", str(source), "--out", str(out)]) == 0
+    written = list(out.glob("*.json"))
+    assert len(written) == 2
+    assert "imported 2 run record(s)" in capsys.readouterr().out
