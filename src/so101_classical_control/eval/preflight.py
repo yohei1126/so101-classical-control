@@ -9,14 +9,14 @@ bad run; a check that cannot decide because a fact is missing returns
 Incidents covered:
 
 ``joint_limits.range``
-    PR #32 (fk_sweep settled 6.13e-6 to 2.60e-4 rad past ``jnt_range``) and PR
-    #31 (a top-down grasp needed ``wrist_flex`` about 1.673 rad against the
-    1.658 rad limit). Inclusive check against the MJCF ``jnt_range``, with no
-    tolerance.
-``joint_limits.sim_inset``
-    PR #32: commanding exact ``ctrlrange`` endpoints let the MuJoCo soft limit
-    settle past ``jnt_range``. MuJoCo runs must command targets inset from the
-    limits by :data:`SOFT_LIMIT_INSET_RAD`.
+    PR #32 (fk_sweep settled 6.13e-6 to 2.60e-4 rad past ``jnt_range``, found on
+    the Issue #30 run) and PR #31 (a top-down grasp needed ``wrist_flex`` about
+    1.673 rad against the 1.658 rad limit). Inclusive check against the MJCF
+    ``jnt_range``, with no tolerance.
+``joint_limits.targets``
+    PR #31 and PR #32: commanding exact ``ctrlrange`` endpoints let the MuJoCo
+    soft limit settle past ``jnt_range``. MuJoCo runs must command targets inset
+    from the limits by :data:`SOFT_LIMIT_INSET_RAD`.
 ``mjcf.loads``
     Issue #33: ``docs/crosscheck/crosscheck_scene.xml`` did not load because
     ``meshdir`` was missing.
@@ -107,6 +107,8 @@ def check_joint_positions_in_range(
 ) -> CheckResult:
     """Every recorded joint position lies inside ``jnt_range``, inclusive, no tolerance."""
     source = "PR #32 (overshoot past jnt_range), PR #31 (wrist_flex 1.673 rad vs 1.658 rad limit)"
+    if not any(len(series) for series in positions_rad.values()):
+        return CheckResult("joint_limits.range", Status.SKIPPED, "no positions to check", source)
     problems: list[str] = []
     for joint, series in positions_rad.items():
         if joint not in limits:
@@ -130,6 +132,8 @@ def check_commanded_targets(
     """Commanded targets stay inside ``jnt_range``; MuJoCo runs also keep the soft-limit inset."""
     source = "PR #31 (unreachable target), PR #32 (soft-limit overshoot at exact endpoints)"
     inset = SOFT_LIMIT_INSET_RAD if environment in MUJOCO_ENVIRONMENTS else 0.0
+    if not any(len(series) for series in targets_rad.values()):
+        return CheckResult("joint_limits.targets", Status.SKIPPED, "no targets to check", source)
     problems: list[str] = []
     for joint, series in targets_rad.items():
         if joint not in limits:
@@ -215,14 +219,12 @@ def check_video_matches_steps(record: Mapping[str, Any]) -> CheckResult:
 def check_run(
     record: Mapping[str, Any],
     *,
-    mjcf_path: str | Path | None = None,
     positions_rad: Mapping[str, Sequence[float]] | None = None,
     targets_rad: Mapping[str, Sequence[float]] | None = None,
 ) -> list[CheckResult]:
     """Run every single-run check that the given inputs allow."""
     results = [check_video_matches_steps(record), check_calibration_not_stale(record)]
-    mjcf_slot = record["artifacts"]["mjcf"]["path"]
-    path = mjcf_path if mjcf_path is not None else mjcf_slot
+    path = record["artifacts"]["mjcf"]["path"]
     if path is None:
         return results
     results.insert(0, check_mjcf_loads(path))
@@ -347,10 +349,16 @@ def check_runs_comparable(
 
 
 def overall_status(results: Sequence[CheckResult]) -> Status:
-    """``FAIL`` if any check failed, else ``PENDING`` if any is pending, else ``PASS``."""
+    """``FAIL`` if any check failed, else ``PENDING`` if any is pending.
+
+    Otherwise ``PASS`` if at least one check passed, and ``SKIPPED`` when no check
+    decided anything (so an empty run is never reported as a pass).
+    """
     statuses = {result.status for result in results}
     if Status.FAIL in statuses:
         return Status.FAIL
     if Status.PENDING in statuses:
         return Status.PENDING
-    return Status.PASS
+    if Status.PASS in statuses:
+        return Status.PASS
+    return Status.SKIPPED

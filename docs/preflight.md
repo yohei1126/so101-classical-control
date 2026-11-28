@@ -38,4 +38,6 @@ The Applied1 ACT real-robot results are on Yohei's Mac under `~/work/lerobot-hw`
 | `video.frames_match_steps` | A video whose frame count differs from the logged steps | PR #32 |
 | `comparable.*` | Two runs with a different task, condition file, environment, MJCF, or calibration are reported as not comparable; pending condition values are reported | Issue #24, Issue #35, PR #28, PR #29 |
 
+A run where no check could decide anything is reported as `skipped`, never as a pass (`--strict` fails it).
+
 There is no rule for rad/deg or sign mismatches, or for a control period against an action-chunk period, because no such incident is recorded in this repository. A value in degrees is still caught by the range check, and trajectory files must declare `"unit": "rad"`.

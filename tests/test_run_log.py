@@ -163,3 +163,21 @@ def test_record_without_hash_or_reason_is_invalid(tmp_path: Path) -> None:
     record = make_record(tmp_path)
     record["artifacts"]["calibration"]["reason"] = None
     assert any("needs a reason" in e for e in validate_record(record))
+
+
+def test_slot_with_a_path_but_no_hash_is_invalid(tmp_path: Path) -> None:
+    record = make_record(tmp_path)
+    record["artifacts"]["calibration"]["path"] = "somewhere/cal.json"
+    assert any("path but no hash" in e for e in validate_record(record))
+
+
+def test_hashed_slot_must_not_carry_a_reason(tmp_path: Path) -> None:
+    record = make_record(tmp_path)
+    record["artifacts"]["mjcf"]["reason"] = "stray"
+    assert any("reason must be null" in e for e in validate_record(record))
+
+
+def test_native_record_must_not_name_an_origin(tmp_path: Path) -> None:
+    record = make_record(tmp_path)
+    record["source"]["origin"] = "somewhere"
+    assert any("source.origin null" in e for e in validate_record(record))

@@ -15,7 +15,9 @@ def test_import_is_pending_and_reads_nothing(tmp_path: Path) -> None:
         act_import.import_act_real_eval(tmp_path / "does-not-exist")
 
 
-def test_mapping_covers_every_run_record_field() -> None:
+def test_mapping_covers_every_field_the_source_results_must_supply() -> None:
+    # schema_version, run_id, calibration_bound_mjcf_sha256, notes, logged_steps and
+    # video_frames are written by the runner or logger, not read from the ACT results.
     expected = {
         "environment",
         "runner.kind",

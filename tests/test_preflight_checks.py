@@ -280,3 +280,16 @@ def test_invalid_conditions_fail_the_comparison(tmp_path: Path) -> None:
     b = make_record(tmp_path, run_id="b")
     by_id = {r.check_id: r.status for r in check_runs_comparable(a, b, conditions)}
     assert by_id["comparable.conditions_valid"] is Status.FAIL
+
+
+def test_empty_series_decide_nothing() -> None:
+    assert check_joint_positions_in_range(LIMITS, {"wrist_flex": []}).status is Status.SKIPPED
+    assert check_commanded_targets(LIMITS, {}, "so101_real").status is Status.SKIPPED
+
+
+def test_a_run_where_no_check_decided_is_not_reported_as_a_pass(tmp_path: Path) -> None:
+    record = make_record(tmp_path, environment="so101_real", mjcf=Unavailable("not used"))
+    results = check_run(record)
+    assert {r.status for r in results} == {Status.SKIPPED}
+    assert overall_status(results) is Status.SKIPPED
+    assert overall_status([]) is Status.SKIPPED

@@ -2,8 +2,10 @@
 
 Run ``uv run python -m so101_classical_control.eval.preflight_cli --help`` or the
 installed ``so101-preflight`` script. Exit status: 0 when nothing failed (pending
-items are printed; ``--strict`` turns them into a failure), 1 when a check or
-validation failed, 2 for a usage or input error.
+items are printed; ``--strict`` turns pending, or a run where no check decided
+anything, into a failure), 1 when a check or the condition-file validation failed,
+2 for a usage error or an input file that cannot be read or is not a valid record
+or trajectory.
 
 Trajectory file (JSON) for ``check-run``::
 
@@ -39,7 +41,7 @@ def _print_results(results: Sequence[CheckResult]) -> None:
 def _exit_code(results: Sequence[CheckResult], strict: bool) -> int:
     status = overall_status(results)
     print(f"overall: {status.value}")
-    if status is Status.FAIL or (strict and status is Status.PENDING):
+    if status is Status.FAIL or (strict and status in (Status.PENDING, Status.SKIPPED)):
         return 1
     return 0
 
@@ -87,7 +89,7 @@ def _cmd_check_run(args: argparse.Namespace) -> int:
     positions = commands = None
     if args.trajectory is not None:
         positions, commands = _load_trajectory(args.trajectory)
-    results = check_run(record, mjcf_path=args.mjcf, positions_rad=positions, targets_rad=commands)
+    results = check_run(record, positions_rad=positions, targets_rad=commands)
     _print_results(results)
     return _exit_code(results, args.strict)
 
@@ -121,10 +123,13 @@ def build_parser() -> argparse.ArgumentParser:
     add_common(p_run)
     p_run.add_argument("--record", type=Path, required=True)
     p_run.add_argument("--trajectory", type=Path, help="trajectory JSON (see module docstring)")
-    p_run.add_argument("--mjcf", type=Path, help="MJCF to check (default: the record's path)")
     p_run.set_defaults(handler=_cmd_check_run)
 
-    p_cmp = sub.add_parser("compare", help="decide whether two run records are comparable")
+    p_cmp = sub.add_parser(
+        "compare",
+        help="decide whether two run records are comparable "
+        "(--conditions is only used to report pending values; the hashes in the records decide)",
+    )
     add_common(p_cmp)
     p_cmp.add_argument("--a", type=Path, required=True)
     p_cmp.add_argument("--b", type=Path, required=True)

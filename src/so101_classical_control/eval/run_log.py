@@ -228,8 +228,13 @@ def validate_record(record: Mapping[str, Any]) -> list[str]:
                     errors.append(f"artifacts.{name}.sha256 must be 64 lowercase hex digits")
                 if not isinstance(slot["path"], str) or not slot["path"]:
                     errors.append(f"artifacts.{name} has a hash but no path")
-            elif not isinstance(reason, str) or not reason.strip():
-                errors.append(f"artifacts.{name} has no hash, so it needs a reason")
+                if reason is not None:
+                    errors.append(f"artifacts.{name} has a hash, so its reason must be null")
+            else:
+                if slot["path"] is not None:
+                    errors.append(f"artifacts.{name} has a path but no hash")
+                if not isinstance(reason, str) or not reason.strip():
+                    errors.append(f"artifacts.{name} has no hash, so it needs a reason")
 
     bound = record.get("calibration_bound_mjcf_sha256")
     if bound is not None and not (isinstance(bound, str) and _SHA256_RE.match(bound)):
@@ -243,6 +248,8 @@ def validate_record(record: Mapping[str, Any]) -> list[str]:
         isinstance(source.get("origin"), str) and source["origin"]
     ):
         errors.append("an imported record needs source.origin")
+    elif source["kind"] == "native" and source.get("origin") is not None:
+        errors.append("a native record must have source.origin null")
     return errors
 
 

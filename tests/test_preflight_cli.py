@@ -9,7 +9,7 @@ import pytest
 
 from preflight_helpers import make_record
 from so101_classical_control.eval.preflight_cli import main
-from so101_classical_control.eval.run_log import write_record
+from so101_classical_control.eval.run_log import Unavailable, write_record
 
 
 def test_validate_conditions_reports_pending_and_exits_zero(capsys) -> None:
@@ -89,3 +89,13 @@ def test_a_subcommand_is_required() -> None:
     with pytest.raises(SystemExit) as raised:
         main([])
     assert raised.value.code == 2
+
+
+def test_a_run_where_nothing_was_checked_passes_unless_strict(tmp_path: Path, capsys) -> None:
+    record = make_record(
+        tmp_path, environment="so101_real", mjcf=Unavailable("not used"), run_id="empty"
+    )
+    path = write_record(record, tmp_path / "runs")
+    assert main(["check-run", "--record", str(path)]) == 0
+    assert "overall: skipped" in capsys.readouterr().out
+    assert main(["check-run", "--record", str(path), "--strict"]) == 1
