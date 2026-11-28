@@ -119,3 +119,13 @@ def test_import_act_writes_run_records(tmp_path: Path, capsys) -> None:
     written = list(out.glob("*.json"))
     assert len(written) == 2
     assert "imported 2 run record(s)" in capsys.readouterr().out
+
+
+def test_import_act_missing_source_exits_two_without_a_traceback(tmp_path: Path, capsys) -> None:
+    code = main(
+        ["import-act", "--source", str(tmp_path / "missing"), "--out", str(tmp_path / "out")]
+    )
+    assert code == 2
+    err = capsys.readouterr().err
+    assert "error:" in err
+    assert "Traceback" not in err

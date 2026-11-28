@@ -31,8 +31,6 @@ ACT_REAL_EVAL_DIR: Final[str] = "lerobot-hw/outputs/real_eval_layout39_20261030"
 #: Live-log folder (relative to the hardware workspace).
 ACT_REAL_LOG_DIR: Final[str] = "lerobot-hw/outputs/logs"
 
-ACT_POLICY_NAME: Final[str] = "act_so101_layout39_lighttrim_40_mix0.5_20261028/last.pt"
-
 #: Log timestamps are wall-clock Asia/Singapore (UTC+8), as stated in
 #: PhysicalAI-Applied1-202609/notes/live_act_20261030.ja.md.
 LOG_TIMEZONE_OFFSET: Final[timedelta] = timedelta(hours=8)
@@ -100,6 +98,8 @@ FIELD_MAPPING: Final[dict[str, str]] = {
     "metrics.final_paper_position_m": (
         f"{PENDING_STATUS}: the live logs do not record a final paper position"
     ),
+    "metrics.logged_steps": "from the log [done] steps= line, if present",
+    "metrics.notes": "from optional trials.json note and group_record fields; otherwise null",
     "metrics.extra": (
         "values copied from the log: logged_steps, infer_ms_{mean,p50,max}, "
         "checkpoint, training_step, val_l1, chunk, n_action_steps, "
@@ -260,7 +260,7 @@ def _record_from_parsed(
         "extra": extra,
     }
     runner_name = Path(parsed["checkpoint"]).name if parsed["checkpoint"] else "act"
-    return build_record(
+    record = build_record(
         environment="so101_real",
         runner_kind="act",
         runner_name=runner_name,
@@ -279,6 +279,10 @@ def _record_from_parsed(
         timestamp_utc=parsed["timestamp_utc"],
         imported_from=public_path(imported_from) or imported_from,
     )
+    policy = record["artifacts"]["policy"]
+    if policy["path"]:
+        policy["path"] = public_path(policy["path"]) or policy["path"]
+    return record
 
 
 def _load_trials(path: Path | None) -> dict[str, dict[str, Any]]:
@@ -342,8 +346,14 @@ def import_act_real_eval(
             f"no act_live_*.log under {log_root}; for the 2026-10-30 eval pass "
             f"logs_dir pointing at {ACT_REAL_LOG_DIR}"
         )
-    sidecar_file = Path(trials_path) if trials_path is not None else root / "trials.json"
-    trials = _load_trials(sidecar_file if sidecar_file.is_file() else None)
+    if trials_path is not None:
+        sidecar_file = Path(trials_path)
+        if not sidecar_file.is_file():
+            raise FileNotFoundError(f"trials sidecar not found: {sidecar_file}")
+        trials = _load_trials(sidecar_file)
+    else:
+        sidecar_file = root / "trials.json"
+        trials = _load_trials(sidecar_file if sidecar_file.is_file() else None)
     records = []
     for log in logs:
         parsed = parse_act_live_log(log)

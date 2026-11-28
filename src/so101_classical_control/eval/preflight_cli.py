@@ -27,7 +27,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from .act_import import import_act_real_eval
+from .act_import import ImportPending, import_act_real_eval
 from .conditions import DEFAULT_CONDITIONS_PATH, load_conditions, validate_conditions
 from .preflight import CheckResult, Status, check_run, check_runs_comparable, overall_status
 from .run_log import load_record, write_record
@@ -162,6 +162,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         return args.handler(args)
+    except ImportPending as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 2
     except (OSError, ValueError, KeyError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2

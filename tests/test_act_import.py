@@ -21,8 +21,8 @@ def test_missing_directory_is_still_pending() -> None:
 
 
 def test_mapping_covers_every_field_the_source_results_must_supply() -> None:
-    # schema_version, run_id, calibration_bound_mjcf_sha256, notes, logged_steps and
-    # video_frames are written by the runner or logger, not read from the ACT results.
+    # schema_version, run_id, calibration_bound_mjcf_sha256, and video_frames
+    # are written by the runner or logger, not read from the ACT results.
     expected = {
         "environment",
         "runner.kind",
@@ -34,11 +34,7 @@ def test_mapping_covers_every_field_the_source_results_must_supply() -> None:
         "timestamp_utc",
         "control_hz",
         *(f"artifacts.{slot}" for slot in ARTIFACT_SLOTS),
-        *(
-            f"metrics.{name}"
-            for name in METRIC_FIELDS
-            if name not in ("notes", "logged_steps", "video_frames")
-        ),
+        *(f"metrics.{name}" for name in METRIC_FIELDS if name != "video_frames"),
     }
     assert set(act_import.FIELD_MAPPING) == expected
 
@@ -85,6 +81,9 @@ def test_import_uses_sidecar_success_and_does_not_invent_a_duration() -> None:
     assert records[0]["metrics"]["logged_steps"] == 770
     assert records[0]["metrics"]["extra"]["setting"] == "L2"
     assert records[1]["metrics"]["success"] is False
+    assert records[1]["metrics"]["notes"] == [
+        "recorded as a failure in the 2026-10-30 notes and in the video filename"
+    ]
     assert records[1]["metrics"]["extra"]["temporal_ensemble"] is True
     assert records[1]["metrics"]["extra"]["logged_steps"] == 882
 
@@ -105,3 +104,33 @@ def test_empty_logs_directory_raises(tmp_path: Path) -> None:
     (tmp_path / "logs").mkdir()
     with pytest.raises(FileNotFoundError, match="no act_live_"):
         act_import.import_act_real_eval(tmp_path)
+
+
+def test_readable_policy_path_is_stored_without_directories_above_lerobot_hw(
+    tmp_path: Path,
+) -> None:
+    hw = tmp_path / "lerobot-hw" / "outputs"
+    hw.mkdir(parents=True)
+    checkpoint = hw / "last.pt"
+    checkpoint.write_bytes(b"not a real policy")
+    log = tmp_path / "act_live_20261030_051423.log"
+    text = COPIED_L2.read_text(encoding="utf-8")
+    old = "lerobot-hw/outputs/act_so101_layout39_lighttrim_40_mix0.5_20261028/step_22500.pt"
+    text = text.replace(old, str(checkpoint))
+    log.write_text(text, encoding="utf-8")
+    record = act_import.import_act_real_eval(tmp_path)[0]
+    path = record["artifacts"]["policy"]["path"]
+    assert path is not None
+    assert path.startswith("lerobot-hw/")
+    assert str(tmp_path) not in path
+    assert record["artifacts"]["policy"]["sha256"] is not None
+
+
+def test_explicit_missing_trials_file_is_an_error(tmp_path: Path) -> None:
+    dest = tmp_path / "logs"
+    dest.mkdir()
+    (dest / COPIED_L2.name).write_text(COPIED_L2.read_text(encoding="utf-8"), encoding="utf-8")
+    with pytest.raises(FileNotFoundError, match="trials sidecar not found"):
+        act_import.import_act_real_eval(
+            tmp_path, logs_dir=dest, trials_path=tmp_path / "missing.json"
+        )
