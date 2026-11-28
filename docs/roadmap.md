@@ -23,4 +23,4 @@ No real-robot runs or evaluations have taken place yet.
 
 Work is tracked under parent Epic [#1](https://github.com/yohei1126/so101-classical-control/issues/1).
 
-None at the moment; see the Epic [#1](https://github.com/yohei1126/so101-classical-control/issues/1).
+- [#36](https://github.com/yohei1126/so101-classical-control/issues/36) — Comparison preflight: common conditions, run records, and incident-based checks for ACT vs classical control. See [preflight.md](preflight.md).

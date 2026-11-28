@@ -30,4 +30,5 @@ This repository contains robot and simulation code for Matsuo Lab Physical AI Ap
 - [results/README.md](results/README.md) — Noise-robustness sweep artifacts: committed summary CSV and PNG, regenerated raw trials CSV, noise grid, and CSV column meanings
 - [docs/hardware.md](docs/hardware.md) — Hardware summary and camera roles
 - [docs/development.md](docs/development.md) — Environment, lint, and test details
+- [docs/preflight.md](docs/preflight.md) — Condition file, run records, and preflight checks (Issue #36)
 - [docs/roadmap.md](docs/roadmap.md) — Timeline, phase plan, and issue tracking
