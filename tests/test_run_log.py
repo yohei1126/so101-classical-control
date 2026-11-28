@@ -181,3 +181,17 @@ def test_native_record_must_not_name_an_origin(tmp_path: Path) -> None:
     record = make_record(tmp_path)
     record["source"]["origin"] = "somewhere"
     assert any("source.origin null" in e for e in validate_record(record))
+
+
+def test_extra_must_be_finite_json(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="metrics.extra"):
+        make_record(tmp_path, metrics={"extra": {"x": float("nan")}})
+    with pytest.raises(ValueError, match="metrics.extra"):
+        make_record(tmp_path, metrics={"extra": [1.0]})
+
+
+@pytest.mark.parametrize("stamp", ["2026-13-40T99:99:99Z", "2026-02-30T00:00:00Z"])
+def test_impossible_timestamps_are_rejected(tmp_path: Path, stamp: str) -> None:
+    record = make_record(tmp_path)
+    record["timestamp_utc"] = stamp
+    assert any("timestamp_utc" in e for e in validate_record(record))

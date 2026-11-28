@@ -38,8 +38,9 @@ ENVIRONMENTS: Final[tuple[str, ...]] = ("mujoco_mps", "mujoco_gpu", "so101_real"
 RUNNER_KINDS: Final[tuple[str, ...]] = ("act", "classical")
 ARTIFACT_SLOTS: Final[tuple[str, ...]] = ("policy", "condition", "mjcf", "calibration")
 
-#: Metric fields. ``success``, ``completion_time_s`` and the two final positions
-#: are the keys of ``pick_and_place_outcome.txt`` (sim/l03_demo.py, PR #31).
+#: Metric fields. ``success`` and ``completion_time_s`` are keys of
+#: ``pick_and_place_outcome.txt`` (sim/l03_demo.py, PR #31); the two final positions
+#: are its ``sponge_final_x/y/z`` and ``paper_x/y/z`` lines as 3-vectors.
 #: ``logged_steps`` and ``video_frames`` exist for the PR #32 check. ``extra``
 #: holds named values the caller needs beyond these (for example the real-robot
 #: metrics of the Applied1 evaluation, whose names are not yet known here).
@@ -149,6 +150,16 @@ def build_record(
     return record
 
 
+def _is_utc_timestamp(text: str) -> bool:
+    if not _TIMESTAMP_RE.match(text):
+        return False
+    try:
+        datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ")
+    except ValueError:
+        return False
+    return True
+
+
 def _is_finite_number(value: Any) -> bool:
     return isinstance(value, int | float) and not isinstance(value, bool) and math.isfinite(value)
 
@@ -182,8 +193,14 @@ def _validate_metrics(metrics: Any) -> list[str]:
         isinstance(notes, list) and all(isinstance(n, str) for n in notes)
     ):
         errors.append("metrics.notes must be null or a list of strings")
-    if metrics["extra"] is not None and not isinstance(metrics["extra"], Mapping):
-        errors.append("metrics.extra must be null or an object")
+    if metrics["extra"] is not None:
+        try:
+            json.dumps(metrics["extra"], allow_nan=False)
+        except (TypeError, ValueError):
+            errors.append("metrics.extra must be a JSON object with finite numbers only")
+        else:
+            if not isinstance(metrics["extra"], Mapping):
+                errors.append("metrics.extra must be null or an object")
     return errors
 
 
@@ -195,8 +212,8 @@ def validate_record(record: Mapping[str, Any]) -> list[str]:
     if not isinstance(record.get("run_id"), str) or not record.get("run_id"):
         errors.append("run_id must be a non-empty string")
     stamp = record.get("timestamp_utc")
-    if not isinstance(stamp, str) or not _TIMESTAMP_RE.match(stamp):
-        errors.append("timestamp_utc must look like 2026-11-28T10:00:00Z")
+    if not isinstance(stamp, str) or not _is_utc_timestamp(stamp):
+        errors.append("timestamp_utc must be a real UTC time like 2026-11-28T10:00:00Z")
     if record.get("environment") not in ENVIRONMENTS:
         errors.append(f"environment must be one of {list(ENVIRONMENTS)}")
     runner = record.get("runner")

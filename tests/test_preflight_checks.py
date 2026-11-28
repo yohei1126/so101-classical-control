@@ -293,3 +293,9 @@ def test_a_run_where_no_check_decided_is_not_reported_as_a_pass(tmp_path: Path) 
     assert {r.status for r in results} == {Status.SKIPPED}
     assert overall_status(results) is Status.SKIPPED
     assert overall_status([]) is Status.SKIPPED
+
+
+@pytest.mark.parametrize("bad", [None, "0.1", [0.1], True])
+def test_a_non_numeric_cell_fails_instead_of_crashing(bad) -> None:
+    assert check_joint_positions_in_range(LIMITS, {"wrist_flex": [0.0, bad]}).failed
+    assert check_commanded_targets(LIMITS, {"wrist_flex": [bad]}, "so101_real").failed

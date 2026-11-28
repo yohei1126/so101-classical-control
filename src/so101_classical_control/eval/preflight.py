@@ -39,6 +39,7 @@ action-chunk mismatch. Nothing in this repository records such an incident.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
@@ -98,8 +99,15 @@ def joint_limits_from_mjcf(path: str | Path) -> dict[str, tuple[float, float]]:
     return limits
 
 
-def _series(values: Sequence[float]) -> list[float]:
-    return [float(v) for v in values]
+def _series(values: Sequence[Any]) -> list[float]:
+    """Convert a series to floats; a non-numeric cell becomes NaN so the check fails on it."""
+    converted: list[float] = []
+    for value in values:
+        if isinstance(value, bool) or not isinstance(value, int | float):
+            converted.append(math.nan)
+        else:
+            converted.append(float(value))
+    return converted
 
 
 def check_joint_positions_in_range(
@@ -323,10 +331,16 @@ def check_runs_comparable(
 
     if conditions is not None:
         report = validate_conditions(conditions)
+        # Not an incident rule: it surfaces the condition-file validator (pending values
+        # are reported, never filled in), as required by Issue #36.
+        report_source = "Issue #36 (unsourced or pending condition values must be reported)"
         if not report.ok:
             results.append(
                 CheckResult(
-                    "comparable.conditions_valid", Status.FAIL, "; ".join(report.errors), source
+                    "comparable.conditions_valid",
+                    Status.FAIL,
+                    "; ".join(report.errors),
+                    report_source,
                 )
             )
         elif report.pending:
@@ -336,7 +350,7 @@ def check_runs_comparable(
                     "comparable.conditions_complete",
                     Status.PENDING,
                     f"{PENDING_STATUS}: condition values still pending: {listed}",
-                    source,
+                    report_source,
                 )
             )
         else:

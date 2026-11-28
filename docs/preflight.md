@@ -2,7 +2,7 @@
 
 Issue [#36](https://github.com/yohei1126/so101-classical-control/issues/36). The Applied2 comparison of the Applied1 ACT policy with classical control on the layout39 sponge-to-paper task is only meaningful if both sides ran under the same, recorded conditions. This page describes the three pieces that enforce that. All of it lives in `src/so101_classical_control/eval/`.
 
-ACT is compared with classical control on the real robot only. MuJoCo is used for the classical-control precheck and for joint-limit checks. No result in this repository is an ACT or real-robot measurement; the metric fields are filled by the caller.
+ACT is compared with classical control on the real robot only (this is the scope of the comparison; the record schema does not enforce it). MuJoCo is used for the classical-control precheck and for joint-limit checks. No result in this repository is an ACT or real-robot measurement; the metric fields are filled by the caller.
 
 ## Common conditions
 
@@ -36,7 +36,7 @@ The Applied1 ACT real-robot results are on Yohei's Mac under `~/work/lerobot-hw`
 | `mjcf.loads` | An MJCF that does not load | Issue #33 |
 | `calibration.not_stale` | A calibration computed on a different MJCF than the run used | PR #28, PR #29 |
 | `video.frames_match_steps` | A video whose frame count differs from the logged steps | PR #32 |
-| `comparable.*` | Two runs with a different task, condition file, environment, MJCF, or calibration are reported as not comparable; pending condition values are reported | Issue #24, Issue #35, PR #28, PR #29 |
+| `comparable.*` | Two runs with a different task, condition file, environment, MJCF, or calibration are reported as not comparable; pending condition values are reported (the last two reports surface the condition validator and are not incident rules) | Issue #24, Issue #35, PR #28, PR #29 |
 
 A run where no check could decide anything is reported as `skipped`, never as a pass (`--strict` fails it).
 

@@ -99,3 +99,14 @@ def test_a_run_where_nothing_was_checked_passes_unless_strict(tmp_path: Path, ca
     assert main(["check-run", "--record", str(path)]) == 0
     assert "overall: skipped" in capsys.readouterr().out
     assert main(["check-run", "--record", str(path), "--strict"]) == 1
+
+
+def test_a_null_trajectory_cell_is_reported_not_a_traceback(tmp_path: Path, capsys) -> None:
+    record_path = write_record(make_record(tmp_path), tmp_path / "runs")
+    trajectory = tmp_path / "traj.json"
+    trajectory.write_text(
+        json.dumps({"unit": "rad", "joint_names": ["wrist_flex"], "measured_positions": [[None]]}),
+        encoding="utf-8",
+    )
+    assert main(["check-run", "--record", str(record_path), "--trajectory", str(trajectory)]) == 1
+    assert "overall: fail" in capsys.readouterr().out
