@@ -30,3 +30,4 @@ results/*
 !results/.gitkeep
 !results/noise_robustness_summary.csv
 !results/noise_robustness.png
+.hypothesis/

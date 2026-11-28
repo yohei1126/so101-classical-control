@@ -1,0 +1,91 @@
+"""Command line entry point of the comparison preflight."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from preflight_helpers import make_record
+from so101_classical_control.eval.preflight_cli import main
+from so101_classical_control.eval.run_log import write_record
+
+
+def test_validate_conditions_reports_pending_and_exits_zero(capsys) -> None:
+    assert main(["validate-conditions"]) == 0
+    out = capsys.readouterr().out
+    assert "[PENDING] time_limit_s: 保留" in out
+    assert "valid: True; pending values: 6" in out
+
+
+def test_strict_turns_pending_into_failure() -> None:
+    assert main(["validate-conditions", "--strict"]) == 1
+
+
+def test_invalid_condition_file_exits_one(tmp_path: Path, capsys) -> None:
+    bad = tmp_path / "bad.json"
+    bad.write_text(json.dumps({"schema_version": "conditions/1"}), encoding="utf-8")
+    assert main(["validate-conditions", "--conditions", str(bad)]) == 1
+    assert "missing required value" in capsys.readouterr().out
+
+
+def test_check_run_with_a_clean_trajectory(tmp_path: Path, capsys) -> None:
+    record_path = write_record(make_record(tmp_path), tmp_path / "runs")
+    trajectory = tmp_path / "traj.json"
+    trajectory.write_text(
+        json.dumps(
+            {
+                "unit": "rad",
+                "joint_names": ["wrist_flex", "elbow_flex"],
+                "measured_positions": [[0.0, 0.1], [0.5, -0.2]],
+                "commanded_targets": [[0.0, 0.1], [0.5, -0.2]],
+            }
+        ),
+        encoding="utf-8",
+    )
+    code = main(["check-run", "--record", str(record_path), "--trajectory", str(trajectory)])
+    assert code == 0
+    assert "[PASS   ] joint_limits.range" in capsys.readouterr().out
+
+
+def test_check_run_with_an_overshoot_exits_one(tmp_path: Path, capsys) -> None:
+    record_path = write_record(make_record(tmp_path), tmp_path / "runs")
+    trajectory = tmp_path / "traj.json"
+    trajectory.write_text(
+        json.dumps({"unit": "rad", "joint_names": ["wrist_flex"], "measured_positions": [[1.673]]}),
+        encoding="utf-8",
+    )
+    code = main(["check-run", "--record", str(record_path), "--trajectory", str(trajectory)])
+    assert code == 1
+    assert "overall: fail" in capsys.readouterr().out
+
+
+def test_trajectory_unit_must_be_radians(tmp_path: Path, capsys) -> None:
+    record_path = write_record(make_record(tmp_path), tmp_path / "runs")
+    trajectory = tmp_path / "traj.json"
+    trajectory.write_text(
+        json.dumps({"unit": "deg", "joint_names": ["wrist_flex"], "measured_positions": [[5.0]]}),
+        encoding="utf-8",
+    )
+    assert main(["check-run", "--record", str(record_path), "--trajectory", str(trajectory)]) == 2
+    assert "rad" in capsys.readouterr().err
+
+
+def test_compare_two_records(tmp_path: Path, capsys) -> None:
+    a = write_record(make_record(tmp_path, run_id="a"), tmp_path / "runs")
+    b = write_record(make_record(tmp_path, run_id="b"), tmp_path / "runs")
+    assert main(["compare", "--a", str(a), "--b", str(b)]) == 0
+    assert main(["compare", "--a", str(a), "--b", str(b), "--strict"]) == 1  # pending 保留
+    assert "comparable.conditions_complete" in capsys.readouterr().out
+
+
+def test_missing_record_exits_two(tmp_path: Path, capsys) -> None:
+    assert main(["check-run", "--record", str(tmp_path / "none.json")]) == 2
+    assert "error:" in capsys.readouterr().err
+
+
+def test_a_subcommand_is_required() -> None:
+    with pytest.raises(SystemExit) as raised:
+        main([])
+    assert raised.value.code == 2

@@ -1,0 +1,102 @@
+{
+  "schema_version": "conditions/1",
+  "task": {
+    "id": "sponge_to_paper_pick_and_place",
+    "layout": "layout39"
+  },
+  "layout_geometry": {
+    "real_sponge_paper_placement": null
+  },
+  "initial_pose": {
+    "sim_joint_positions_rad": {
+      "shoulder_pan": 0.0,
+      "shoulder_lift": 0.0,
+      "elbow_flex": 0.0,
+      "wrist_flex": 0.0,
+      "wrist_roll": 0.0,
+      "gripper": 0.0
+    },
+    "real_joint_positions_rad": null
+  },
+  "goal": {
+    "description": "Pick the sponge and place it on the paper.",
+    "sim_success": {
+      "rule": "sponge centre inside the paper rectangle (x and y) and sponge centre height at most rest_height_m, robot base frame",
+      "sponge_half_extents_m": [
+        0.045,
+        0.03
+      ],
+      "paper_half_extents_m": [
+        0.06,
+        0.045
+      ],
+      "rest_height_m": 0.05
+    },
+    "real_success": null
+  },
+  "time_limit_s": null,
+  "control": {
+    "sim_frame_dt_s": 0.02,
+    "sim_model_timestep_s": 0.005,
+    "real_hz": null
+  },
+  "mjcf": {
+    "path": "sim/assets/sponge_paper_scene.xml"
+  },
+  "calibration": {
+    "sim_reference": "docs/calibration.md",
+    "real_reference": null
+  },
+  "policy": {
+    "act": {
+      "name": "act_so101_layout39_lighttrim_40_mix0.5_20261028/last.pt",
+      "hf_archive": "yohei26/act_so101_layout39_lighttrim_40_mix0.5_20261028",
+      "retrain": false
+    }
+  },
+  "sources": {
+    "task": "Applied2 scope: the existing sponge-to-paper task on layout39, no new task (README.md, AGENTS.md; layout name from the Applied1 ACT policy name).",
+    "initial_pose.sim_joint_positions_rad": "SimBackend starts every joint at 0.0 rad (tests/test_preflight_conditions.py checks this against SimBackend); the arm home configuration is q = 0 (kinematics/poe.py home_pose).",
+    "goal.description": "README.md: sponge-to-paper pick-and-place.",
+    "goal.sim_success": "sim/l03_demo.py _sponge_on_paper, SPONGE_HALF_EXTENTS, PAPER_HALF_EXTENTS, REST_HEIGHT (PR #31). The half-extents are model facts of sim/assets/sponge_paper_scene.xml.",
+    "control.sim_frame_dt_s": "sim/l03_demo.py FRAME_DT (PR #31): simulated seconds per control step.",
+    "control.sim_model_timestep_s": "sim/assets/robotstudio_so101/so101.xml <option timestep>.",
+    "mjcf.path": "sim.scene.scene_xml_path(); path is relative to the package root (src/so101_classical_control).",
+    "calibration.sim_reference": "docs/calibration.md: hand-eye and camera-to-base calibration in simulation (Issues #8, #9).",
+    "policy.act.name": "Applied1 ACT policy to compare against, exactly as it is (Applied2 scope statement).",
+    "policy.act.hf_archive": "Applied1 ACT archive on Hugging Face (private; named in the Applied2 scope statement).",
+    "policy.act.retrain": "Applied2 scope: ACT is not retrained."
+  },
+  "pending": [
+    {
+      "path": "layout_geometry.real_sponge_paper_placement",
+      "status": "保留",
+      "reason": "The real-desk sponge and paper placement that defines layout39 is not recorded in this repository (Issue #25 is the open real-to-sim scene alignment)."
+    },
+    {
+      "path": "initial_pose.real_joint_positions_rad",
+      "status": "保留",
+      "reason": "The real-robot start pose used by the Applied1 ACT evaluation is not recorded in this repository."
+    },
+    {
+      "path": "goal.real_success",
+      "status": "保留",
+      "reason": "The real-robot success criterion of the Applied1 evaluation is not recorded in this repository."
+    },
+    {
+      "path": "time_limit_s",
+      "status": "保留",
+      "reason": "No time limit for the layout39 evaluation is recorded in this repository."
+    },
+    {
+      "path": "control.real_hz",
+      "status": "保留",
+      "reason": "The control rate of the ACT real-robot runs is not recorded in this repository."
+    },
+    {
+      "path": "calibration.real_reference",
+      "status": "保留",
+      "reason": "No real-robot calibration artifact exists in this repository yet; real calibration follows in January (docs/roadmap.md)."
+    }
+  ]
+}
