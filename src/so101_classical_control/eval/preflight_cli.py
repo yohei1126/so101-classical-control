@@ -57,7 +57,12 @@ def _columns(rows: Any, names: Sequence[str]) -> dict[str, list[float]]:
 
 def _load_trajectory(
     path: Path,
-) -> tuple[dict[str, list[float]] | None, dict[str, list[float]] | None]:
+) -> tuple[
+    dict[str, list[float]] | None,
+    dict[str, list[float]] | None,
+    float | None,
+    list[float] | None,
+]:
     with path.open(encoding="utf-8") as handle:
         data = json.load(handle)
     if data.get("unit") != "rad":
@@ -67,9 +72,13 @@ def _load_trajectory(
         raise ValueError("trajectory needs joint_names")
     measured = data.get("measured_positions")
     commanded = data.get("commanded_targets")
+    dt = data.get("dt_s", data.get("dt"))
+    timestamps = data.get("timestamps_s", data.get("timestamps"))
     return (
         _columns(measured, names) if measured is not None else None,
         _columns(commanded, names) if commanded is not None else None,
+        dt,
+        timestamps,
     )
 
 
@@ -88,9 +97,26 @@ def _cmd_validate_conditions(args: argparse.Namespace) -> int:
 def _cmd_check_run(args: argparse.Namespace) -> int:
     record = load_record(args.record)
     positions = commands = None
+    traj_dt: float | None = None
+    timestamps: list[float] | None = None
     if args.trajectory is not None:
-        positions, commands = _load_trajectory(args.trajectory)
-    results = check_run(record, positions_rad=positions, targets_rad=commands)
+        positions, commands, traj_dt, timestamps = _load_trajectory(args.trajectory)
+    dynamics_positions = None
+    if args.check_dynamics:
+        if args.trajectory is None:
+            raise ValueError("--check-dynamics requires --trajectory")
+        dynamics_positions = commands if commands is not None else positions
+        if dynamics_positions is None:
+            dynamics_positions = {}
+    dt_s = args.dt if args.dt is not None else traj_dt
+    results = check_run(
+        record,
+        positions_rad=positions,
+        targets_rad=commands,
+        dynamics_positions_rad=dynamics_positions,
+        dt_s=dt_s,
+        timestamps_s=timestamps,
+    )
     _print_results(results)
     return _exit_code(results, args.strict)
 
@@ -135,6 +161,17 @@ def build_parser() -> argparse.ArgumentParser:
     add_common(p_run)
     p_run.add_argument("--record", type=Path, required=True)
     p_run.add_argument("--trajectory", type=Path, help="trajectory JSON (see module docstring)")
+    p_run.add_argument(
+        "--check-dynamics",
+        action="store_true",
+        help="run the MuJoCo inverse-dynamics torque feasibility check on --trajectory",
+    )
+    p_run.add_argument(
+        "--dt",
+        type=float,
+        default=None,
+        help="timestep in seconds for --check-dynamics (overrides trajectory dt)",
+    )
     p_run.set_defaults(handler=_cmd_check_run)
 
     p_cmp = sub.add_parser(

@@ -35,6 +35,14 @@ Incidents covered:
 
 Not covered, on purpose: rad/deg and sign mismatches, and a control-period vs
 action-chunk mismatch. Nothing in this repository records such an incident.
+
+Feasibility checks (not incident-based rules):
+
+``dynamics.torque_within_limits``
+    Computes joint velocities and accelerations by finite differences, runs
+    ``mujoco.mj_inverse`` at each step, and compares ``qfrc_inverse`` against
+    actuator limits read from the MJCF. Reports ``PENDING`` (保留) when the
+    MJCF defines no torque limit for a joint.
 """
 
 from __future__ import annotations
@@ -56,6 +64,10 @@ from .conditions import PENDING_STATUS, validate_conditions
 SOFT_LIMIT_INSET_RAD: Final[float] = 1e-3
 
 MUJOCO_ENVIRONMENTS: Final[tuple[str, ...]] = ("mujoco_mps", "mujoco_gpu")
+
+DYNAMICS_SOURCE: Final[str] = (
+    "feasibility check (not an incident-based rule): MuJoCo mj_inverse against MJCF actuator limits"
+)
 
 JointLimits = Mapping[str, tuple[float, float]]
 
@@ -224,11 +236,252 @@ def check_video_matches_steps(record: Mapping[str, Any]) -> CheckResult:
     return CheckResult("video.frames_match_steps", Status.PASS, f"{frames} frames", source)
 
 
+def _load_mjcf_model(model_or_path: str | Path | Any) -> Any:
+    import mujoco
+
+    if isinstance(model_or_path, mujoco.MjModel):
+        return model_or_path
+    return mujoco.MjModel.from_xml_path(str(Path(model_or_path).resolve()))
+
+
+def _joint_addresses(model: Any, joint_names: Sequence[str]) -> dict[str, tuple[int, int]]:
+    """Return ``{joint_name: (qpos_adr, dof_adr)}`` for 1-DOF joints in ``model``."""
+    import mujoco
+
+    one_dof = (int(mujoco.mjtJoint.mjJNT_HINGE), int(mujoco.mjtJoint.mjJNT_SLIDE))
+    addresses: dict[str, tuple[int, int]] = {}
+    for name in joint_names:
+        jnt_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_JOINT, name)
+        if jnt_id == -1:
+            raise KeyError(f"unknown joint {name!r} in MJCF")
+        if int(model.jnt_type[jnt_id]) not in one_dof:
+            raise ValueError(f"joint {name!r} is not a 1-DOF hinge or slide joint")
+        addresses[name] = (int(model.jnt_qposadr[jnt_id]), int(model.jnt_dofadr[jnt_id]))
+    return addresses
+
+
+def actuator_torque_limits_from_mjcf(
+    model_or_path: str | Path | Any,
+) -> dict[str, tuple[float, float] | None]:
+    """Return actuator torque/force limits ``(low, high)`` per 1-DOF joint, or ``None``.
+
+    Reads ``actuator_forcelimited`` / ``actuator_forcerange`` first, and falls back
+    to ``actuator_ctrllimited`` / ``actuator_ctrlrange`` scaled by gear only for
+    direct fixed-gain, zero-bias force/torque actuators. Never invents a limit.
+    """
+    import mujoco
+
+    model = _load_mjcf_model(model_or_path)
+    one_dof = (int(mujoco.mjtJoint.mjJNT_HINGE), int(mujoco.mjtJoint.mjJNT_SLIDE))
+    limits: dict[str, tuple[float, float] | None] = {}
+    for jnt_id in range(model.njnt):
+        if int(model.jnt_type[jnt_id]) not in one_dof:
+            continue
+        name = mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_JOINT, jnt_id)
+        if name is None:
+            continue
+        jnt_limit: tuple[float, float] | None = None
+        for act_id in range(model.nu):
+            if (
+                int(model.actuator_trntype[act_id]) != int(mujoco.mjtTrn.mjTRN_JOINT)
+                or int(model.actuator_trnid[act_id, 0]) != jnt_id
+            ):
+                continue
+            act_limit: tuple[float, float] | None = None
+            if model.actuator_forcelimited[act_id]:
+                low, high = model.actuator_forcerange[act_id]
+                act_limit = (float(low), float(high))
+            elif (
+                int(model.actuator_gaintype[act_id]) == int(mujoco.mjtGain.mjGAIN_FIXED)
+                and int(model.actuator_biastype[act_id]) == int(mujoco.mjtBias.mjBIAS_NONE)
+                and model.actuator_ctrllimited[act_id]
+            ):
+                gear = float(model.actuator_gear[act_id, 0])
+                c_low, c_high = model.actuator_ctrlrange[act_id]
+                t_low, t_high = gear * float(c_low), gear * float(c_high)
+                act_limit = (min(t_low, t_high), max(t_low, t_high))
+            if act_limit is not None:
+                if jnt_limit is None:
+                    jnt_limit = act_limit
+                else:
+                    jnt_limit = (max(jnt_limit[0], act_limit[0]), min(jnt_limit[1], act_limit[1]))
+        limits[name] = jnt_limit
+    return limits
+
+
+def gravity_torque(
+    model_or_path: str | Path | Any,
+    q_rad: Mapping[str, float],
+) -> dict[str, float]:
+    """Return the gravity torque ``g(q)`` via ``mj_inverse`` with zero velocity and acceleration.
+
+    Contact constraints are temporarily disabled so arbitrary poses return pure
+    gravity torque without desk or self-collision penalty forces.
+    """
+    import mujoco
+
+    model = _load_mjcf_model(model_or_path)
+    addresses = _joint_addresses(model, list(q_rad.keys()))
+    data = mujoco.MjData(model)
+    for name, value in q_rad.items():
+        if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(
+            float(value)
+        ):
+            raise ValueError(f"joint angle for {name!r} must be a finite number, got {value!r}")
+        qpos_adr, _ = addresses[name]
+        data.qpos[qpos_adr] = float(value)
+    saved_flags = int(model.opt.disableflags)
+    model.opt.disableflags = saved_flags | int(mujoco.mjtDisableBit.mjDSBL_CONTACT)
+    try:
+        mujoco.mj_inverse(model, data)
+    finally:
+        model.opt.disableflags = saved_flags
+    return {name: float(data.qfrc_inverse[dof_adr]) for name, (_, dof_adr) in addresses.items()}
+
+
+def check_torque_within_limits(
+    mjcf_path_or_model: str | Path | Any,
+    positions_rad: Mapping[str, Sequence[float]],
+    *,
+    dt_s: float | None = None,
+    timestamps_s: Sequence[float] | None = None,
+) -> CheckResult:
+    """Feasibility check: inverse-dynamics torques stay within MJCF actuator limits."""
+    import mujoco
+    import numpy as np
+
+    check_id = "dynamics.torque_within_limits"
+    source = DYNAMICS_SOURCE
+    if not positions_rad or not any(len(series) for series in positions_rad.values()):
+        return CheckResult(check_id, Status.SKIPPED, "no trajectory positions to check", source)
+
+    joint_names = list(positions_rad.keys())
+    lengths = {len(positions_rad[name]) for name in joint_names}
+    if len(lengths) != 1:
+        return CheckResult(
+            check_id, Status.FAIL, "all joint series in trajectory must have equal length", source
+        )
+    n_steps = next(iter(lengths))
+
+    if dt_s is not None and timestamps_s is not None:
+        return CheckResult(
+            check_id, Status.FAIL, "specify either dt_s or timestamps_s, not both", source
+        )
+    if dt_s is None and timestamps_s is None:
+        return CheckResult(
+            check_id,
+            Status.PENDING,
+            f"{PENDING_STATUS}: trajectory has no dt or timestamps for inverse dynamics",
+            source,
+        )
+
+    if dt_s is not None:
+        if (
+            isinstance(dt_s, bool)
+            or not isinstance(dt_s, int | float)
+            or not math.isfinite(float(dt_s))
+            or float(dt_s) <= 0.0
+        ):
+            return CheckResult(
+                check_id, Status.FAIL, f"dt_s must be positive, got {dt_s!r}", source
+            )
+        t = np.arange(n_steps, dtype=float) * float(dt_s)
+    else:
+        assert timestamps_s is not None
+        ts = _series(timestamps_s)
+        if len(ts) != n_steps or any(not math.isfinite(v) for v in ts):
+            return CheckResult(
+                check_id,
+                Status.FAIL,
+                "timestamps_s must be finite and match trajectory length",
+                source,
+            )
+        if any(ts[i + 1] <= ts[i] for i in range(len(ts) - 1)):
+            return CheckResult(
+                check_id, Status.FAIL, "timestamps_s must be strictly increasing", source
+            )
+        t = np.asarray(ts, dtype=float)
+
+    q_cols = [_series(positions_rad[name]) for name in joint_names]
+    q_mat = np.column_stack(q_cols)
+    if not np.all(np.isfinite(q_mat)):
+        return CheckResult(
+            check_id, Status.FAIL, "trajectory contains non-finite positions", source
+        )
+
+    if n_steps == 1:
+        qdot = np.zeros_like(q_mat)
+        qddot = np.zeros_like(q_mat)
+    else:
+        qdot = np.gradient(q_mat, t, axis=0)
+        qddot = np.gradient(qdot, t, axis=0)
+
+    model = _load_mjcf_model(mjcf_path_or_model)
+    try:
+        addresses = _joint_addresses(model, joint_names)
+    except (KeyError, ValueError) as error:
+        return CheckResult(check_id, Status.FAIL, str(error), source)
+
+    limits = actuator_torque_limits_from_mjcf(model)
+    missing_limits = [name for name in joint_names if limits.get(name) is None]
+    limited_joints = [
+        (idx, name) for idx, name in enumerate(joint_names) if limits.get(name) is not None
+    ]
+
+    data = mujoco.MjData(model)
+    worst: tuple[float, str, int, float, float, float] | None = None
+
+    for step in range(n_steps):
+        for j_idx, name in enumerate(joint_names):
+            qpos_adr, dof_adr = addresses[name]
+            data.qpos[qpos_adr] = float(q_mat[step, j_idx])
+            data.qvel[dof_adr] = float(qdot[step, j_idx])
+            data.qacc[dof_adr] = float(qddot[step, j_idx])
+        mujoco.mj_inverse(model, data)
+        for _, name in limited_joints:
+            _, dof_adr = addresses[name]
+            tau = float(data.qfrc_inverse[dof_adr])
+            limit = limits[name]
+            assert limit is not None
+            low, high = limit
+            margin = min(tau - low, high - tau)
+            if worst is None or margin < worst[0]:
+                worst = (margin, name, step, tau, low, high)
+
+    if worst is not None and worst[0] < 0.0:
+        margin, name, step, tau, low, high = worst
+        return CheckResult(
+            check_id,
+            Status.FAIL,
+            f"worst joint {name} at step {step}: torque {tau:.4f} N*m outside "
+            f"[{low:.4f}, {high:.4f}] (margin {margin:.4f} N*m)",
+            source,
+        )
+    if missing_limits:
+        return CheckResult(
+            check_id,
+            Status.PENDING,
+            f"{PENDING_STATUS}: no actuator torque limit in MJCF for {', '.join(missing_limits)}",
+            source,
+        )
+    assert worst is not None
+    margin, name, step, _, _, _ = worst
+    return CheckResult(
+        check_id,
+        Status.PASS,
+        f"all torques within limits; worst joint {name} at step {step} (margin {margin:.4f} N*m)",
+        source,
+    )
+
+
 def check_run(
     record: Mapping[str, Any],
     *,
     positions_rad: Mapping[str, Sequence[float]] | None = None,
     targets_rad: Mapping[str, Sequence[float]] | None = None,
+    dynamics_positions_rad: Mapping[str, Sequence[float]] | None = None,
+    dt_s: float | None = None,
+    timestamps_s: Sequence[float] | None = None,
 ) -> list[CheckResult]:
     """Run every single-run check that the given inputs allow."""
     results = [check_video_matches_steps(record), check_calibration_not_stale(record)]
@@ -243,6 +496,12 @@ def check_run(
         results.append(check_joint_positions_in_range(limits, positions_rad))
     if targets_rad is not None:
         results.append(check_commanded_targets(limits, targets_rad, record["environment"]))
+    if dynamics_positions_rad is not None:
+        results.append(
+            check_torque_within_limits(
+                path, dynamics_positions_rad, dt_s=dt_s, timestamps_s=timestamps_s
+            )
+        )
     return results
 
 
