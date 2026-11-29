@@ -48,7 +48,8 @@ Feasibility checks (not incident-based rules):
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -309,6 +310,64 @@ def actuator_torque_limits_from_mjcf(
     return limits
 
 
+@contextmanager
+def _disabled_contact(model: Any) -> Iterator[None]:
+    """Temporarily disable MuJoCo contacts and always restore ``model.opt.disableflags``."""
+    import mujoco
+
+    saved_flags = int(model.opt.disableflags)
+    model.opt.disableflags = saved_flags | int(mujoco.mjtDisableBit.mjDSBL_CONTACT)
+    try:
+        yield
+    finally:
+        model.opt.disableflags = saved_flags
+
+
+def _lagrange_second_derivative(t_pts: Any, y_pts: Any, t_eval: float) -> Any:
+    """Return the second derivative of the Lagrange interpolant through ``t_pts``."""
+    import numpy as np
+
+    n_pts = len(t_pts)
+    result = np.zeros(y_pts.shape[1], dtype=float)
+    for j in range(n_pts):
+        others = [m for m in range(n_pts) if m != j]
+        denom = 1.0
+        for m in others:
+            denom *= float(t_pts[j] - t_pts[m])
+        # Second derivative of prod_{m != j} (t - t_m):
+        # 2 * sum_{p < r in others} prod_{m != j,p,r} (t - t_m).
+        # For n_pts == 3 (1 factor left) this is 2; for n_pts == 4 it is 2 * sum(t_eval - t_m).
+        if n_pts == 3:
+            numer = 2.0
+        else:
+            numer = 2.0 * sum(t_eval - float(t_pts[m]) for m in others)
+        result += (numer / denom) * y_pts[j]
+    return result
+
+
+def _trajectory_kinematics(q_mat: Any, t: Any) -> tuple[Any, Any]:
+    """Compute finite-difference ``(qdot, qddot)`` without halving cubic endpoint acceleration."""
+    import numpy as np
+
+    n_steps = q_mat.shape[0]
+    if n_steps == 1:
+        return np.zeros_like(q_mat), np.zeros_like(q_mat)
+    if n_steps == 2:
+        return np.gradient(q_mat, t, axis=0, edge_order=1), np.zeros_like(q_mat)
+
+    qdot = np.gradient(q_mat, t, axis=0, edge_order=2)
+    qddot = np.zeros_like(q_mat)
+    for i in range(1, n_steps - 1):
+        qddot[i] = _lagrange_second_derivative(t[i - 1 : i + 2], q_mat[i - 1 : i + 2], float(t[i]))
+    if n_steps == 3:
+        qddot[0] = qddot[1]
+        qddot[2] = qddot[1]
+    else:
+        qddot[0] = _lagrange_second_derivative(t[:4], q_mat[:4], float(t[0]))
+        qddot[-1] = _lagrange_second_derivative(t[-4:], q_mat[-4:], float(t[-1]))
+    return qdot, qddot
+
+
 def gravity_torque(
     model_or_path: str | Path | Any,
     q_rad: Mapping[str, float],
@@ -330,12 +389,8 @@ def gravity_torque(
             raise ValueError(f"joint angle for {name!r} must be a finite number, got {value!r}")
         qpos_adr, _ = addresses[name]
         data.qpos[qpos_adr] = float(value)
-    saved_flags = int(model.opt.disableflags)
-    model.opt.disableflags = saved_flags | int(mujoco.mjtDisableBit.mjDSBL_CONTACT)
-    try:
+    with _disabled_contact(model):
         mujoco.mj_inverse(model, data)
-    finally:
-        model.opt.disableflags = saved_flags
     return {name: float(data.qfrc_inverse[dof_adr]) for name, (_, dof_adr) in addresses.items()}
 
 
@@ -409,12 +464,7 @@ def check_torque_within_limits(
             check_id, Status.FAIL, "trajectory contains non-finite positions", source
         )
 
-    if n_steps == 1:
-        qdot = np.zeros_like(q_mat)
-        qddot = np.zeros_like(q_mat)
-    else:
-        qdot = np.gradient(q_mat, t, axis=0)
-        qddot = np.gradient(qdot, t, axis=0)
+    qdot, qddot = _trajectory_kinematics(q_mat, t)
 
     model = _load_mjcf_model(mjcf_path_or_model)
     try:
@@ -431,22 +481,23 @@ def check_torque_within_limits(
     data = mujoco.MjData(model)
     worst: tuple[float, str, int, float, float, float] | None = None
 
-    for step in range(n_steps):
-        for j_idx, name in enumerate(joint_names):
-            qpos_adr, dof_adr = addresses[name]
-            data.qpos[qpos_adr] = float(q_mat[step, j_idx])
-            data.qvel[dof_adr] = float(qdot[step, j_idx])
-            data.qacc[dof_adr] = float(qddot[step, j_idx])
-        mujoco.mj_inverse(model, data)
-        for _, name in limited_joints:
-            _, dof_adr = addresses[name]
-            tau = float(data.qfrc_inverse[dof_adr])
-            limit = limits[name]
-            assert limit is not None
-            low, high = limit
-            margin = min(tau - low, high - tau)
-            if worst is None or margin < worst[0]:
-                worst = (margin, name, step, tau, low, high)
+    with _disabled_contact(model):
+        for step in range(n_steps):
+            for j_idx, name in enumerate(joint_names):
+                qpos_adr, dof_adr = addresses[name]
+                data.qpos[qpos_adr] = float(q_mat[step, j_idx])
+                data.qvel[dof_adr] = float(qdot[step, j_idx])
+                data.qacc[dof_adr] = float(qddot[step, j_idx])
+            mujoco.mj_inverse(model, data)
+            for _, name in limited_joints:
+                _, dof_adr = addresses[name]
+                tau = float(data.qfrc_inverse[dof_adr])
+                limit = limits[name]
+                assert limit is not None
+                low, high = limit
+                margin = min(tau - low, high - tau)
+                if worst is None or margin < worst[0]:
+                    worst = (margin, name, step, tau, low, high)
 
     if worst is not None and worst[0] < 0.0:
         margin, name, step, tau, low, high = worst
