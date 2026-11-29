@@ -77,7 +77,11 @@ P3_ROTATION_TOL = 1e-9  # radians
 P5_JACOBIAN_FROBENIUS_TOL = 1e-5
 P5_FINITE_DIFF_EPS = 1e-6
 P6_ADJOINT_FROBENIUS_TOL = 1e-9
-P7_SINGULAR_W_TOL = 1e-12
+# Issue #35: planar_manipulability evaluates sqrt(max(0, det(J @ J.T))), so
+# O(eps_mach) ~ 1e-16 rounding in det(J @ J.T) becomes O(sqrt(eps_mach)) ~ 1.5e-8
+# after sqrt (measured 1.58e-9 on macOS Apple Silicon at theta2 = pi).
+# Nearby non-singular poses (e.g. theta2 = 1e-4 rad -> w ~ 6e-5) stay well above 1e-7.
+P7_SINGULAR_W_TOL = 1e-7
 P8_POSITION_TOL = 1e-12  # metres
 P10_DISTINCT_ANGLE_TOL = 1e-9  # radians
 P12_PROJECTOR_TOL = 1e-10
@@ -272,6 +276,8 @@ def test_p7_planar_manipulability_vanishes_at_singularities() -> None:
     for theta2 in (0.0, math.pi):
         weight = report_manipulability([0.3, theta2], l1=L1, l2=L2)
         assert weight < P7_SINGULAR_W_TOL
+    near_singular = report_manipulability([0.3, 1e-4], l1=L1, l2=L2)
+    assert near_singular > 100.0 * P7_SINGULAR_W_TOL
     regular = report_manipulability([0.3, math.pi / 4], l1=L1, l2=L2)
     assert regular > 10.0 * P7_SINGULAR_W_TOL
 
