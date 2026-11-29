@@ -14,6 +14,11 @@ from so101_classical_control.eval.layout_check import (
     main,
     verify_layout,
 )
+from so101_classical_control.eval.layout_live import (
+    ReferenceContext,
+    build_live_html,
+    evaluate_live_frame,
+)
 
 
 def _make_scene(
@@ -73,3 +78,26 @@ def test_layout_check_border_margin_enforced(tmp_path: Path) -> None:
     with pytest.raises(LayoutOutOfToleranceError, match="touches image border"):
         verify_layout(cur, tolerances=tol)
     assert np.isfinite(verify_layout(cur).paper.centroid_xy[0])  # type: ignore[union-attr]
+
+
+def test_layout_live_evaluate_frame_pass_and_fail(tmp_path: Path) -> None:
+    ref_path = _make_scene(tmp_path / "ref.png")
+    tol = LayoutTolerances()
+    ref = ReferenceContext(ref_path, tol)
+
+    ok_rgb = np.asarray(Image.open(_make_scene(tmp_path / "ok.png")).convert("RGB"))
+    jpeg_ok, metrics_ok = evaluate_live_frame(ok_rgb, ref, tol)
+    assert len(jpeg_ok) > 0
+    assert metrics_ok["passed"] is True
+
+    bad_rgb = np.asarray(
+        Image.open(_make_scene(tmp_path / "bad.png", sponge_box=(520, 190, 600, 290))).convert(
+            "RGB"
+        )
+    )
+    _, metrics_bad = evaluate_live_frame(bad_rgb, ref, tol)
+    assert metrics_bad["passed"] is False
+    assert "ERRORS:" in metrics_bad["summary"]
+
+    assert b"Ref Overlay" in build_live_html(has_reference=True)
+    assert b"Ref Overlay" not in build_live_html(has_reference=False)

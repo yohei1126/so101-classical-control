@@ -12,6 +12,7 @@ dependencies = [
 [project.scripts]
 so101-preflight = "so101_classical_control.eval.preflight_cli:main"
 so101-layout-check = "so101_classical_control.eval.layout_check:main"
+so101-layout-live = "so101_classical_control.eval.layout_live:main"
 
 [build-system]
 requires = ["hatchling"]
