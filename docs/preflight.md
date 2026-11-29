@@ -37,6 +37,7 @@ ACT is compared with classical control on the real robot only (this is the scope
 | `calibration.not_stale` | A calibration computed on a different MJCF than the run used | PR #28, PR #29 |
 | `video.frames_match_steps` | A video whose frame count differs from the logged steps | PR #32 |
 | `comparable.*` | Two runs with a different task, condition file, environment, MJCF, or calibration are reported as not comparable; pending condition values are reported (the last two reports surface the condition validator and are not incident rules) | Issue #24, Issue #35, PR #28, PR #29 |
+| `dynamics.torque_within_limits` | Finite-difference `qdot`/`qddot` + `mujoco.mj_inverse` against MJCF actuator limits; reports worst joint, step, and margin, or `保留` if a joint has no MJCF limit | Feasibility check (not an incident-based rule); enabled in `check-run` via `--check-dynamics` |
 
 A run where no check could decide anything is reported as `skipped`, never as a pass (`--strict` fails it).
 

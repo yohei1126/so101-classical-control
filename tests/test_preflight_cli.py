@@ -101,6 +101,67 @@ def test_a_run_where_nothing_was_checked_passes_unless_strict(tmp_path: Path, ca
     assert main(["check-run", "--record", str(path), "--strict"]) == 1
 
 
+def test_check_run_dynamics_passes_slow_and_fails_fast(tmp_path: Path, capsys) -> None:
+    record_path = write_record(make_record(tmp_path), tmp_path / "runs")
+    slow_traj = tmp_path / "slow.json"
+    slow_traj.write_text(
+        json.dumps(
+            {
+                "unit": "rad",
+                "dt_s": 0.1,
+                "joint_names": ["shoulder_lift", "elbow_flex"],
+                "commanded_targets": [[0.0, 0.0], [0.1, 0.0], [0.2, 0.0], [0.3, 0.0]],
+            }
+        ),
+        encoding="utf-8",
+    )
+    code = main(
+        [
+            "check-run",
+            "--record",
+            str(record_path),
+            "--trajectory",
+            str(slow_traj),
+            "--check-dynamics",
+        ]
+    )
+    assert code == 0
+    out = capsys.readouterr().out
+    assert "[PASS   ] dynamics.torque_within_limits" in out
+
+    fast_traj = tmp_path / "fast.json"
+    fast_traj.write_text(
+        json.dumps(
+            {
+                "unit": "rad",
+                "dt_s": 1e-5,
+                "joint_names": ["shoulder_lift", "elbow_flex"],
+                "commanded_targets": [[0.0, 0.0], [0.5, 0.0], [1.0, 0.0]],
+            }
+        ),
+        encoding="utf-8",
+    )
+    code_fast = main(
+        [
+            "check-run",
+            "--record",
+            str(record_path),
+            "--trajectory",
+            str(fast_traj),
+            "--check-dynamics",
+        ]
+    )
+    assert code_fast == 1
+    out_fast = capsys.readouterr().out
+    assert "[FAIL   ] dynamics.torque_within_limits" in out_fast
+
+
+def test_check_dynamics_without_trajectory_exits_two(tmp_path: Path, capsys) -> None:
+    record_path = write_record(make_record(tmp_path), tmp_path / "runs")
+    assert main(["check-run", "--record", str(record_path), "--check-dynamics"]) == 2
+    assert "--trajectory" in capsys.readouterr().err
+
+
 def test_a_null_trajectory_cell_is_reported_not_a_traceback(tmp_path: Path, capsys) -> None:
     record_path = write_record(make_record(tmp_path), tmp_path / "runs")
     trajectory = tmp_path / "traj.json"
