@@ -1,0 +1,93 @@
+{
+  "passed": true,
+  "image_path": "top_still_1.jpg",
+  "reference_path": "applied1_ref_top.jpg",
+  "image_size": [
+    640,
+    480
+  ],
+  "sponge": {
+    "name": "sponge",
+    "pixel_count": 4982,
+    "centroid_xy": [
+      432.62484945804897,
+      242.21898835808912
+    ],
+    "bbox": [
+      385,
+      208,
+      480,
+      275
+    ],
+    "angle_deg": -9.212867856111842,
+    "clipped_edges": []
+  },
+  "paper": {
+    "name": "paper",
+    "pixel_count": 34258,
+    "centroid_xy": [
+      392.4175083192247,
+      112.00718080448362
+    ],
+    "bbox": [
+      268,
+      9,
+      519,
+      210
+    ],
+    "angle_deg": -14.782760192007316,
+    "clipped_edges": []
+  },
+  "ref_sponge": {
+    "name": "sponge",
+    "pixel_count": 6778,
+    "centroid_xy": [
+      447.4455591619947,
+      234.01268810858662
+    ],
+    "bbox": [
+      388,
+      191,
+      506,
+      279
+    ],
+    "angle_deg": -17.336212352679553,
+    "clipped_edges": []
+  },
+  "ref_paper": {
+    "name": "paper",
+    "pixel_count": 39715,
+    "centroid_xy": [
+      419.41100339921945,
+      103.13972050862395
+    ],
+    "bbox": [
+      280,
+      0,
+      567,
+      214
+    ],
+    "angle_deg": -17.095111439140908,
+    "clipped_edges": [
+      "top"
+    ]
+  },
+  "sponge_diff": {
+    "name": "sponge",
+    "shift_px": 16.940979898270825,
+    "dx_px": -14.820709703945738,
+    "dy_px": 8.206300249502505,
+    "angle_diff_deg": 8.12334449656771,
+    "iou": 0.5997823425384301
+  },
+  "paper_diff": {
+    "name": "paper",
+    "shift_px": 28.412684292976433,
+    "dx_px": -26.993495079994773,
+    "dy_px": 8.867460295859672,
+    "angle_diff_deg": 2.3123512471335914,
+    "iou": 0.7442348502711624
+  },
+  "failures": [],
+  "warnings": []
+}

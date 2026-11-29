@@ -7,10 +7,13 @@ requires-python = ">=3.11"
 dependencies = [
     "modern-robotics==1.1.1",
     "mujoco-core[rendering]==4.0.1",
+    "pillow>=10.0",
 ]
 
 [project.scripts]
 so101-preflight = "so101_classical_control.eval.preflight_cli:main"
+so101-layout-check = "so101_classical_control.eval.layout_check:main"
+so101-layout-live = "so101_classical_control.eval.layout_live:main"
 
 [build-system]
 requires = ["hatchling"]
