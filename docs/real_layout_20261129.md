@@ -2,11 +2,12 @@
 
 Physical `layout39` setup verification recorded prior to `#25` (Real-to-Sim) and `#42` (`RealBackend`).
 
-## 1. Measured Object Dimensions
+## 1. Measured Object Dimensions & Table Placement
 
-- **Yellow sponge**: width `6.5 cm`, depth `10.5 cm`, height `3.0 cm` (portrait orientation)
-- **White paper (goal)**: width `20.5 cm`, depth `30.0 cm` (portrait orientation)
-- **Table (`layout39`)**: `140 cm × 70 cm`
+- **2026-11-29 ruler re-measurement (`保留` pending `layout39_conditions.json` update)**:
+  - **Yellow sponge**: width `6.5 cm`, depth `10.5 cm`, height `3.0 cm` (portrait orientation) — `保留` (`src/so101_classical_control/eval/data/layout39_conditions.json` `sot_id: "2026-10-26"` records `6.0 × 11.0 cm`)
+  - **White paper (goal)**: width `20.5 cm`, depth `30.0 cm` (portrait orientation) — `保留` (`src/so101_classical_control/eval/data/layout39_conditions.json` `sot_id: "2026-10-26"` records `20.0 × 30.0 cm`)
+- **Table (`layout39`) placement (reused from 2026-10-26 record in `src/so101_classical_control/eval/data/layout39_conditions.json`, not re-measured on 2026-11-29)**: `140 cm × 70 cm`
   - Follower base (`12V`): `~68 cm` from left (`61 cm` from right), front edge `(0.0, 0.0) cm`
   - Paper center: `69 cm` from right, `27 cm` from front (`(27.0, 2.5) cm` in follower frame)
   - Sponge center: `54 cm` from right, `44 cm` from front (`(44.0, -12.5) cm` in follower frame)
@@ -14,13 +15,18 @@ Physical `layout39` setup verification recorded prior to `#25` (Real-to-Sim) and
 
 ## 2. Quantitative `top_cam` Alignment Check (`so101-layout-check`)
 
-Checked `top_still_1.jpg` against the Applied1 `layout39` reference frame (`L2_step22500_n10_trial01_act_20261030_051425.mp4`, frame 0) after physical adjustment:
+Checked `top_still_1.jpg` against the Applied1 `layout39` reference frame (`L2_step22500_n10_trial01_act_20261030_051425.mp4`, frame 0) after physical adjustment. Full JSON output is committed at `results/layout_check/layout_check_report.json`.
 
-- **Status**: `PASS`
-- **Sponge**: `px=4982`, `centroid=(432.6, 242.2)`, `angle=-9.2 deg`, `bbox=(385, 208, 480, 275)`
-  - vs Applied1 ref: `shift=16.9 px` (`dx=-14.8, dy=+8.2`), `angle_diff=8.1 deg`, `IoU=0.600`
-- **Paper**: `px=34258`, `centroid=(392.4, 112.0)`, `angle=-14.8 deg`, `bbox=(268, 9, 519, 210)`
-  - vs Applied1 ref: `shift=28.4 px` (`dx=-27.0, dy=+8.9`), `angle_diff=2.3 deg`, `IoU=0.744`
+- **Status**: `PASS` (`passed=true`, `image_size=640x480`)
+- **Tolerances (`LayoutTolerances` defaults)**:
+  - `min_sponge_px=1500`, `min_paper_px=5000`, `border_margin_px=0`
+  - Sponge: `max_sponge_shift_px=30.0`, `max_sponge_angle_diff_deg=12.0`, `min_sponge_iou=0.55`
+  - Paper: `max_paper_shift_px=30.0`, `max_paper_angle_diff_deg=10.0`, `min_paper_iou=0.65`
+
+| Object | Pixels | Centroid `(x, y)` | Angle (deg) | BBox `(x1, y1, x2, y2)` | Shift (px) | `(dx, dy)` (px) | Angle diff (deg) | IoU |
+| --- | ---: | --- | ---: | --- | ---: | --- | ---: | ---: |
+| Sponge | `4982` | `(432.6, 242.2)` | `-9.2` | `(385, 208, 480, 275)` | `16.9` | `(-14.8, +8.2)` | `8.1` | `0.600` |
+| Paper | `34258` | `(392.4, 112.0)` | `-14.8` | `(268, 9, 519, 210)` | `28.4` | `(-27.0, +8.9)` | `2.3` | `0.744` |
 
 Raw `top_still_1..3.jpg` and preview stills are archived on Hugging Face (`yohei26/utokyo-pai-applied1-backup`, private dataset) rather than committed to git.
 

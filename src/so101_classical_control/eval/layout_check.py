@@ -289,6 +289,17 @@ def evaluate_layout(
         ref_sponge = measure_object(ref_sponge_mask, "sponge", tolerances.border_margin_px)
         ref_paper = measure_object(ref_paper_mask, "paper", tolerances.border_margin_px)
 
+        if ref_sponge is None or ref_sponge.pixel_count < tolerances.min_sponge_px:
+            px = 0 if ref_sponge is None else ref_sponge.pixel_count
+            failures.append(
+                f"reference sponge not detected (px={px} < min={tolerances.min_sponge_px})"
+            )
+        if ref_paper is None or ref_paper.pixel_count < tolerances.min_paper_px:
+            px = 0 if ref_paper is None else ref_paper.pixel_count
+            failures.append(
+                f"reference paper not detected (px={px} < min={tolerances.min_paper_px})"
+            )
+
         if sponge is not None and ref_sponge is not None:
             sponge_diff = _compare_pair("sponge", sponge, ref_sponge, sponge_mask, ref_sponge_mask)
             if sponge_diff.shift_px > tolerances.max_sponge_shift_px:
