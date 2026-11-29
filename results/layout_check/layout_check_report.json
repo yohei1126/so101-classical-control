@@ -1,7 +1,7 @@
 {
   "passed": true,
-  "image_path": "/Users/yoheionishi/agy-inbox/cam_check/top_still_1.jpg",
-  "reference_path": "/Users/yoheionishi/agy-inbox/cam_check/applied1_ref_top.jpg",
+  "image_path": "top_still_1.jpg",
+  "reference_path": "applied1_ref_top.jpg",
   "image_size": [
     640,
     480
