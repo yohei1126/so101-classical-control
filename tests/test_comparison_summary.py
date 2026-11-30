@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 from pathlib import Path
 
+from so101_classical_control.eval.act_import import import_act_real_eval
 from so101_classical_control.eval.comparison_summary import (
     export_comparison_bundle,
     load_records_from_dir,
@@ -14,14 +15,17 @@ from so101_classical_control.eval.preflight_cli import main as preflight_main
 from so101_classical_control.eval.run_log import Unavailable, build_record, write_record
 
 
-def _repo_act_dir() -> Path:
-    return Path(__file__).resolve().parents[1] / "results" / "act_real_eval"
+def _populate_act_fixture_dir(target_dir: Path) -> Path:
+    logs_dir = Path(__file__).resolve().parent / "fixtures" / "act_real_eval" / "logs"
+    for record in import_act_real_eval(logs_dir):
+        write_record(record, target_dir)
+    return target_dir
 
 
 def test_summarize_and_export_comparison_bundle(tmp_path: Path) -> None:
-    act_dir = _repo_act_dir()
+    act_dir = _populate_act_fixture_dir(tmp_path / "act_real")
     act_records = load_records_from_dir(act_dir)
-    assert len(act_records) == 38
+    assert len(act_records) == 2
 
     classical_dir = tmp_path / "classical_real"
     classical_record = build_record(
@@ -56,7 +60,7 @@ def test_summarize_and_export_comparison_bundle(tmp_path: Path) -> None:
     groups = summarize_records([*act_records, classical_record])
     assert len(groups) == 2
     by_kind = {g.runner_kind: g for g in groups}
-    assert by_kind["act"].n_runs == 38
+    assert by_kind["act"].n_runs == 2
     assert by_kind["act"].evaluated_runs == 0
     assert by_kind["act"].success_rate is None
     assert by_kind["classical"].n_runs == 1
@@ -78,20 +82,25 @@ def test_summarize_and_export_comparison_bundle(tmp_path: Path) -> None:
     md_text = outputs["markdown"].read_text(encoding="utf-8")
     assert "ACT (so101_real)" in md_text
     assert "Classical (so101_real)" in md_text
+    assert "N/A (pending)" in md_text
     assert "`so101-preflight compare` Diagnostics" in md_text
 
     with outputs["csv"].open(encoding="utf-8") as handle:
         rows = list(csv.DictReader(handle))
     assert len(rows) == 2
+    by_row_kind = {row["runner_kind"]: row for row in rows}
+    assert by_row_kind["act"]["success_rate"] == ""
+    assert by_row_kind["classical"]["success_rate"] == "1.0000"
 
 
 def test_preflight_export_comparison_cli(tmp_path: Path) -> None:
+    act_dir = _populate_act_fixture_dir(tmp_path / "act_real")
     out_dir = tmp_path / "cli_out"
     rc = preflight_main(
         [
             "export-comparison",
             "--act-dir",
-            str(_repo_act_dir()),
+            str(act_dir),
             "--classical-dir",
             str(tmp_path / "missing_classical"),
             "--out-dir",
