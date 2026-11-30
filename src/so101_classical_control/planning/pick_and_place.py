@@ -25,13 +25,14 @@ _APPROACH_TILT_MIN_RAD: Final[float] = math.radians(15.0)
 _APPROACH_TILT_MAX_RAD: Final[float] = math.radians(65.0)
 _APPROACH_TILT_R_MIN_M: Final[float] = 0.28
 _APPROACH_TILT_R_MAX_M: Final[float] = 0.45
-# Extended-reach grasp constants (保留: tuned in MuJoCo for r = 0.457 m; pending
-# real-robot verification in Issue #42): negative wrist_roll keeps camera_mount
-# above the gripper clear of the desk, and +0.035 m Y straddles the 6.0 cm sponge.
+# Extended-reach grasp constants (保留: tuned in MuJoCo for the Applied2
+# 2026-11-29 6.5 cm sponge at r = 0.435 m; pending real-robot verification in
+# Issue #42): negative wrist_roll keeps camera_mount above the gripper clear
+# of the desk, and +0.035 m Y straddles the 6.5 cm sponge.
 _WRIST_ROLL_ALIGN_RAD: Final[float] = -1.57
 _FIXED_JAW_Y_OFFSET_M: Final[float] = 0.035
-_GRASP_Z_OFFSET_M: Final[float] = 0.002
-_PLACE_Y_OFFSET_M: Final[float] = -0.020
+_GRASP_Z_OFFSET_M: Final[float] = -0.005
+_PLACE_Y_OFFSET_M: Final[float] = 0.020
 _PLACE_Z_OFFSET_M: Final[float] = 0.030
 _PREGRASP_CLEARANCE_M: Final[float] = 0.060
 _LIFT_CLEARANCE_M: Final[float] = 0.080

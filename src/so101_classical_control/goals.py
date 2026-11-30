@@ -106,11 +106,12 @@ SO101_WORKSPACE_RADIUS_BOUND: Final[float] = _workspace_radius_bound()
 #: is ``[-0.174533, 1.7453292]`` and about ``0 rad`` is closed; this is a
 #: conservative in-range value, not a verified jaw preload.
 GRIPPER_CLOSED_RAD: Final[float] = 0.0
-#: Gripper command, radians, that opens the jaws. Positive angles open the moving
-#: jaw; in MuJoCo at least ``1.20 rad`` is required to clear the ``6.0 cm`` sponge
-#: width, and ``1.4 rad`` (inside ``[-0.174533, 1.7453292]``) provides clearance
-#: while matching :mod:`so101_classical_control.planning.pick_and_place`.
-GRIPPER_OPEN_RAD: Final[float] = 1.4
+#: Gripper command, radians, that opens the jaws (保留: tuned in MuJoCo for the
+#: 6.5 cm Applied2 sponge; pending real-robot verification in Issue #42 because
+#: :func:`release_object` will drive the real arm open command). Positive angles
+#: open the moving jaw; ``1.65 rad`` stays inside the ``[-0.174533, 1.7453292]``
+#: hinge range and matches :mod:`so101_classical_control.planning.pick_and_place`.
+GRIPPER_OPEN_RAD: Final[float] = 1.65
 
 #: Tool axis the fingers extend along, measured on the vendored gripper geometry
 #: in ``gripperframe``. A top-down grasp points this axis along world ``-Z``.

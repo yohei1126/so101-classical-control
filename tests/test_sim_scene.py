@@ -99,11 +99,14 @@ def test_scene_matches_sourced_layout39_conditions() -> None:
     np.testing.assert_allclose(model.body_pos[paper_body][:2], sim_xy["paper"], atol=1e-9)
     np.testing.assert_allclose(model.cam_pos[top_cam][:2], sim_xy["top_camera"], atol=1e-9)
 
+    assert placement["sot_id"] == "2026-11-29"
+
     # Portrait orientation in robot frame: depth along X, width along Y.
     expected_sponge_half = [
         0.5 * placement["sponge"]["depth_cm"] / 100.0,
         0.5 * placement["sponge"]["width_cm"] / 100.0,
     ]
+    expected_sponge_z = 0.5 * placement["sponge"]["height_cm"] / 100.0
     expected_paper_half = [
         0.5 * placement["paper"]["depth_cm"] / 100.0,
         0.5 * placement["paper"]["width_cm"] / 100.0,
@@ -114,6 +117,7 @@ def test_scene_matches_sourced_layout39_conditions() -> None:
     ]
 
     np.testing.assert_allclose(model.geom_size[sponge_geom][:2], expected_sponge_half, atol=1e-9)
+    np.testing.assert_allclose(model.geom_size[sponge_geom][2], expected_sponge_z, atol=1e-9)
     np.testing.assert_allclose(model.geom_size[paper_geom][:2], expected_paper_half, atol=1e-9)
     np.testing.assert_allclose(model.geom_size[desk_geom][:2], expected_desk_half, atol=1e-9)
     np.testing.assert_allclose(

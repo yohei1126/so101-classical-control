@@ -2,16 +2,18 @@
 
 Physical `layout39` setup verification recorded prior to `#25` (Real-to-Sim) and `#42` (`RealBackend`).
 
-## 1. Measured Object Dimensions & Table Placement
+## 1. Measured Object Dimensions & Applied2 Source of Truth
 
-- **2026-11-29 ruler re-measurement (`保留` pending `layout39_conditions.json` update)**:
-  - **Yellow sponge**: width `6.5 cm`, depth `10.5 cm`, height `3.0 cm` (portrait orientation) — `保留` (`src/so101_classical_control/eval/data/layout39_conditions.json` `sot_id: "2026-10-26"` records `6.0 × 11.0 cm`)
-  - **White paper (goal)**: width `20.5 cm`, depth `30.0 cm` (portrait orientation) — `保留` (`src/so101_classical_control/eval/data/layout39_conditions.json` `sot_id: "2026-10-26"` records `20.0 × 30.0 cm`)
-- **Table (`layout39`) placement (reused from 2026-10-26 record in `src/so101_classical_control/eval/data/layout39_conditions.json`, not re-measured on 2026-11-29)**: `140 cm × 70 cm`
-  - Follower base (`12V`): `~68 cm` from left (`61 cm` from right), front edge `(0.0, 0.0) cm`
-  - Paper center: `69 cm` from right, `27 cm` from front (`(27.0, 2.5) cm` in follower frame)
-  - Sponge center: `54 cm` from right, `44 cm` from front (`(44.0, -12.5) cm` in follower frame)
-  - Top camera (`Logitech C920`): right edge, `16 cm` from front (`(16.0, -66.5) cm`)
+- **2026-11-29 ruler measurements** (live Applied2 source of truth in `src/so101_classical_control/eval/data/layout39_conditions.json`, `sot_id: "2026-11-29"`):
+  - **Table**: `140.0 cm × 70.0 cm`
+  - **Yellow sponge**: width `6.5 cm`, depth `10.5 cm`, height `3.0 cm` (portrait orientation; image-plane yaw `-9.2 deg` measured in `results/layout_check/layout_check_report.json` is omitted in the axis-aligned MuJoCo scene)
+  - **White paper (goal)**: width `20.5 cm`, depth `30.0 cm` (portrait orientation; image-plane yaw `-14.8 deg` measured in `results/layout_check/layout_check_report.json` is omitted in the axis-aligned MuJoCo scene)
+- **Photo-fitted simulation poses** (fitted against `layout39` `top_cam` frames because object XY and camera height/tilt were not directly measured on 2026-11-29; see `docs/real2sim.md`):
+  - **Paper center**: `(0.393, 0.122) m` in robot base frame
+  - **Sponge center**: `(0.427, -0.085) m` in robot base frame
+  - **Top camera (`top_cam`)**: `(0.348, -0.085, 0.628) m` with `fovy = 43.3 deg` and photo-fitted `xyaxes` (height and tilt were not directly measured)
+- **Historical Applied1 placement record (2026-10-26, different site; retained only in `layout_geometry.applied1_20261026_record`)**:
+  - Paper center: `69 cm` from right, `27 cm` from front (`(27.0, 2.5) cm`); sponge center: `54 cm` from right, `44 cm` from front (`(44.0, -12.5) cm`); top camera clamp: right edge, `16 cm` from front (`(16.0, -66.5) cm`); follower base: `~68 cm` from left (`61 cm` from right). Not an Applied2 measurement.
 
 ## 2. Quantitative `top_cam` Alignment Check (`so101-layout-check`)
 

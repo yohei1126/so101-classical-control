@@ -6,6 +6,43 @@
   },
   "layout_geometry": {
     "real_sponge_paper_placement": {
+      "sot_id": "2026-11-29",
+      "table_width_cm": 140.0,
+      "table_depth_cm": 70.0,
+      "paper": {
+        "width_cm": 20.5,
+        "depth_cm": 30.0,
+        "orientation": "portrait",
+        "omitted_yaw_deg": -14.8
+      },
+      "sponge": {
+        "width_cm": 6.5,
+        "depth_cm": 10.5,
+        "height_cm": 3.0,
+        "orientation": "portrait",
+        "omitted_yaw_deg": -9.2
+      },
+      "top_camera": {
+        "fovy_deg": 43.3,
+        "height_m": 0.628,
+        "height_and_tilt_fitted": true
+      },
+      "sim_frame_xy_m": {
+        "paper": [
+          0.393,
+          0.122
+        ],
+        "sponge": [
+          0.427,
+          -0.085
+        ],
+        "top_camera": [
+          0.348,
+          -0.085
+        ]
+      }
+    },
+    "applied1_20261026_record": {
       "sot_id": "2026-10-26",
       "table_width_cm": 140.0,
       "table_depth_cm": 70.0,
@@ -88,12 +125,12 @@
     "sim_success": {
       "rule": "sponge centre inside the paper rectangle (x and y) and sponge centre height at most rest_height_m, robot base frame",
       "sponge_half_extents_m": [
-        0.055,
-        0.03
+        0.0525,
+        0.0325
       ],
       "paper_half_extents_m": [
         0.15,
-        0.10
+        0.1025
       ],
       "rest_height_m": 0.05
     },
@@ -141,7 +178,8 @@
     "policy.act.name": "Applied1 ACT policy to compare against, exactly as it is (Applied2 scope statement).",
     "policy.act.hf_archive": "Applied1 ACT archive on Hugging Face (private; named in the Applied2 scope statement).",
     "policy.act.retrain": "Applied2 scope: ACT is not retrained.",
-    "layout_geometry.real_sponge_paper_placement": "Measured 2026-10-26 ~00:36 SGT layout used for layout39 recording and the 2026-10-30 real-robot eval. Public source: https://github.com/yohei1126/lerobot-so101-pick-and-place commit 60bfe8013c5c4f170817e1231a6120c8f48c3cd1, port_pick_align/src/port_pick_align/simulation/table_layout.py (TABLE_* , PAPER_* , SPONGE_* , FOLLOWER_* , LEADER_* , TOP_CAMERA_* , SOT_ID) and the same numbers in docs/real_robot_bringup.ja.md section 現行テーブル配置（2026-10-26） and docs/hardware.ja.md. Confirmed as the layout of the 2026-10-30 eval in PhysicalAI-Applied1-202609/notes/live_act_20261030.ja.md at commit 01a4ba508eee70d021b1b87c46e27d3b7bb65813 (course repo; GH_TOKEN_YOHEI1126 cannot read it on GitHub, HTTP 404).",
+    "layout_geometry.real_sponge_paper_placement": "Applied2 2026-11-29 layout39 source of truth: ruler-measured object dimensions (sponge 6.5 x 10.5 x 3.0 cm, paper 20.5 x 30.0 cm, table 140.0 x 70.0 cm) and image-plane yaw (sponge -9.2 deg, paper -14.8 deg; omitted in the axis-aligned MuJoCo scene) from docs/real_layout_20261129.md and results/layout_check/layout_check_report.json. Sim-frame XY (sponge (0.427, -0.085), paper (0.393, 0.122), top_camera (0.348, -0.085)) and top_camera height z = 0.628 m / tilt xyaxes are photo-fitted against layout39 top_cam frames at fovy = 43.3 deg (camera height and tilt were not directly measured); see docs/real2sim.md.",
+    "layout_geometry.applied1_20261026_record": "Historical Applied1 record (different site): measured 2026-10-26 ~00:36 SGT layout used for layout39 recording and the 2026-10-30 real-robot eval. Public source: https://github.com/yohei1126/lerobot-so101-pick-and-place commit 60bfe8013c5c4f170817e1231a6120c8f48c3cd1, port_pick_align/src/port_pick_align/simulation/table_layout.py (TABLE_* , PAPER_* , SPONGE_* , FOLLOWER_* , LEADER_* , TOP_CAMERA_* , SOT_ID) and docs/real_robot_bringup.ja.md section 現行テーブル配置（2026-10-26） and docs/hardware.ja.md. Confirmed as the layout of the 2026-10-30 eval in PhysicalAI-Applied1-202609/notes/live_act_20261030.ja.md at commit 01a4ba508eee70d021b1b87c46e27d3b7bb65813.",
     "initial_pose.real_commanded_home": "Commanded recording-start / pre-eval home pose. Values and joint order from lerobot-hw/scripts/home_arm.py TARGET = [-4.0, -67.0, 92.0, 64.0, -9.0, 32.0], with JOINTS from lerobot-hw/scripts/real_common.py and use_degrees=True; the five arm joints are degrees, gripper is LeRobot gripper.pos on a 0-100 scale. The public protocol at lerobot-so101-pick-and-place commit 60bfe8013c5c4f170817e1231a6120c8f48c3cd1, docs/real_eval_protocol.ja.md, runs scripts/home_arm.sh --live (which executes that TARGET) before a live eval. Measured frame-0 states in the 2026-10-30 logs sit near this target but are not identical to it; those measured values are not averaged here.",
     "goal.real_success": "Human visual judgment: whether the sponge was grasped and placed stably on the target white paper; no millimetre-level external tracker. PhysicalAI-Applied1-202609/report/説明資料_PAI最終課題_yohei1126.ja.md at commit 3ab755ba09b477c929e357081eae8bf1ff39b835 (the official Applied1 report), and the fact log PhysicalAI-Applied1-202609/notes/live_act_20261030.ja.md at commit 01a4ba508eee70d021b1b87c46e27d3b7bb65813 ('成功の定義は、スポンジを把持して紙の上に置くこと'). The simulation thresholds 25 mm / 15 deg are not the real-robot rule (same report section). The course repo was not readable with GH_TOKEN_YOHEI1126 on GitHub (HTTP 404); the files were read from the local course workspace.",
     "time_limit_s": "episode_time_s 30, the limit used by every 2026-10-30 layout39 live trial. PhysicalAI-Applied1-202609/notes/live_act_20261030.ja.md at commit 01a4ba508eee70d021b1b87c46e27d3b7bb65813 ('共通設定: episode_time_s 30'), and the [args] line of each lerobot-hw/outputs/logs/act_live_20261030_*.log (episode_time_s: 30.0). Public deploy examples that use 15 s are not this eval.",

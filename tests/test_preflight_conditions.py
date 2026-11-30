@@ -51,10 +51,21 @@ def test_real_values_are_the_sourced_numbers_not_radians_inventions(conditions) 
     # Must not look like a silent deg-to-rad conversion of the home target.
     assert home["values"]["shoulder_lift"] == -67.0
     placement = lookup(conditions, "layout_geometry.real_sponge_paper_placement")
+    assert placement["sot_id"] == "2026-11-29"
     assert placement["table_width_cm"] == 140.0
-    assert placement["paper"]["from_right_cm"] == 69.0
-    assert placement["sponge"]["from_front_cm"] == 44.0
-    assert placement["sim_frame_xy_m"]["sponge"] == [0.44, -0.125]
+    assert placement["sponge"]["width_cm"] == 6.5
+    assert placement["sponge"]["depth_cm"] == 10.5
+    assert placement["paper"]["width_cm"] == 20.5
+    assert placement["paper"]["depth_cm"] == 30.0
+    assert placement["sim_frame_xy_m"]["sponge"] == [0.427, -0.085]
+    assert placement["sim_frame_xy_m"]["paper"] == [0.393, 0.122]
+    assert placement["sim_frame_xy_m"]["top_camera"] == [0.348, -0.085]
+
+    applied1 = lookup(conditions, "layout_geometry.applied1_20261026_record")
+    assert applied1["sot_id"] == "2026-10-26"
+    assert applied1["paper"]["from_right_cm"] == 69.0
+    assert applied1["sponge"]["from_front_cm"] == 44.0
+    assert applied1["sim_frame_xy_m"]["sponge"] == [0.44, -0.125]
     assert lookup(conditions, "time_limit_s") == 30.0
     assert lookup(conditions, "control.real_hz") == 30.0
     assert lookup(conditions, "calibration.real_reference")["sha256"].startswith("5bf21669")

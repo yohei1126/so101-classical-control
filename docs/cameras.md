@@ -8,7 +8,7 @@ not implemented yet.
 
 | Name | Mount | Vertical FOV (`fovy`) | Default image |
 | --- | --- | --- | --- |
-| `top_cam` | Desk-fixed (eye-to-hand) | 52 deg | 320x240 |
+| `top_cam` | Desk-fixed (eye-to-hand) | 43.3 deg | 320x240 |
 | `wrist_cam` | Arm-mounted (eye-in-hand) | 61 deg | 320x240 |
 
 `CAMERA_NAMES` in `src/so101_classical_control/backend.py` lists both names, and
@@ -20,27 +20,21 @@ not implemented yet.
 `top_cam` is defined in `src/so101_classical_control/sim/assets/sponge_paper_scene.xml`
 (not in the vendored robot model), with `mode="fixed"`:
 
-- position `(0.15, -0.35, 0.60)` m: on the right edge of this desk (`y = -0.35`),
-  toward the base side of the workspace, 0.60 m above the desk top;
-- `xyaxes` chosen so camera `+X` is image right, camera `+Y` is image up, and the
-  look direction (`-Z`) points at `(0.30, 0, 0)`, the sponge/paper cluster. That
-  is 0.711 m away and 57.6 deg below horizontal;
-- `fovy="52"`, the Logitech C920's 78 deg diagonal at 4:3. From this pose 52 deg
-  fits the arm, the sponge, and the paper, so the fallback value of 55 deg was
-  not needed.
+- position `(0.348, -0.085, 0.628)` m in the robot base frame, photo-fitted to the
+  Applied2 `2026-11-29` `layout39` overhead views over the `140 x 70 cm` desk
+  (`desk` body at `(0.304, 0.035, -0.02)` m, half-extents `(0.35, 0.70, 0.02)` m);
+- `xyaxes="0.964568 -0.208547 -0.161604 0.220574 0.973508 0.060246"` chosen so
+  camera `+X` is image right, camera `+Y` is image up, and `-Z` looks at the
+  workspace; camera height (`0.628 m`) and tilt (`xyaxes`) are photo-fitted because
+  they were not directly measured (see [real2sim.md](real2sim.md));
+- `fovy="43.3"`, the vertical FOV of the Logitech C920 at `640x480` (4:3 center crop
+  of its native 16:9 `78 deg` diagonal FOV).
 
-This is a **role-level approximation** of the Applied1 2026-10-26 setup, where a
-C920 sat on the right edge of the desk, 16 cm back from the front edge, aimed at
-the paper, the sponge, and the follower arm. The real camera was carried by a
-VIJIM LS08 arm whose height and tilt were never measured, so the simulation
-reproduces the role of that camera, not its geometry.
-
-Two sets of Applied1 numbers are deliberately **not** reused:
-
-- the world coordinates `(0.16, -0.665)` belong to the larger Applied1 desk and
-  would hang off this 90x70 cm desk;
-- the superseded Applied1 simulation nadir camera (`pos 0.25 0 1.05`,
-  `fovy 55`) is replaced by the pose above.
+This aligns the simulation `top_cam` to the Applied2 `2026-11-29` `layout39` source
+of truth (`sot_id: "2026-11-29"` in
+`src/so101_classical_control/eval/data/layout39_conditions.json`). Historical
+Applied1 `2026-10-26` coordinates (`(0.16, -0.665)` m) are retained only in
+`layout_geometry.applied1_20261026_record`.
 
 ### `wrist_cam`
 
@@ -104,8 +98,8 @@ texture, and nothing detects them in an image.
 ### `desk_marker` — for Issue #8 (wrist-camera hand-eye AX=XB)
 
 Defined in `sponge_paper_scene.xml` at `(0.30, 0, 0)` m: on the desk top surface
-(`z = 0`), midway between the paper (`y = -0.08`) and the sponge (`y = 0.08`) and
-clear of both. It is a static frame, because the desk is static. Its orientation
+(`z = 0`), clear of both the sponge (`(0.427, -0.085)` m) and the paper
+(`(0.393, 0.122)` m). It is a static frame, because the desk is static. Its orientation
 is the identity relative to the world frame, which the desk shares because it is
 axis-aligned.
 

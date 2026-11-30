@@ -145,8 +145,8 @@ VIDEO_FPS: Final[int] = 20
 #: without loosening the limit check.
 FK_SWEEP_ENDPOINT_INSET: Final[float] = 1e-3
 #: Half-extents of the scene's sponge and paper, metres, used by the task test.
-SPONGE_HALF_EXTENTS: Final[tuple[float, float]] = (0.055, 0.03)
-PAPER_HALF_EXTENTS: Final[tuple[float, float]] = (0.15, 0.10)
+SPONGE_HALF_EXTENTS: Final[tuple[float, float]] = (0.0525, 0.0325)
+PAPER_HALF_EXTENTS: Final[tuple[float, float]] = (0.15, 0.1025)
 #: Highest sponge centre considered "resting near the desk", metres.
 REST_HEIGHT: Final[float] = 0.05
 

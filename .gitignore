@@ -30,6 +30,7 @@ results/*
 !results/.gitkeep
 !results/noise_robustness_summary.csv
 !results/noise_robustness.png
+!results/real2sim_pixel_metrics.json
 !results/layout_check/
 results/layout_check/*
 !results/layout_check/layout_check_report.json

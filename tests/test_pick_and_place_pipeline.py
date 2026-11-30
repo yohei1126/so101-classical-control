@@ -77,9 +77,9 @@ def test_run_pick_and_place_succeeds_and_passes_preflight(tmp_path: Path) -> Non
     assert any(c.check_id == "joint_limits.targets" and c.status is Status.PASS for c in checks)
 
 
-@pytest.mark.parametrize("jaw_y_offset_m", (0.030, 0.035, 0.040, 0.045))
+@pytest.mark.parametrize("jaw_y_offset_m", (0.035, 0.040, 0.045))
 def test_pick_and_place_succeeds_across_jaw_straddle_band(jaw_y_offset_m: float) -> None:
-    """Extended-reach grasp succeeds deterministically across the documented Y-straddle band."""
+    """Applied2 2026-11-29 6.5 cm sponge grasp succeeds across the 0.035-0.045 m band."""
     limits = joint_limits_from_mjcf(SCENE)
     with SimBackend() as backend:
         initial = observe_task_targets(backend)

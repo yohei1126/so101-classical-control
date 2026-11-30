@@ -1,0 +1,44 @@
+{
+  "schema_version": "real2sim_pixel_metrics/1",
+  "sot_id": "2026-11-29",
+  "image_size": [640, 480],
+  "fovy_deg": 43.3,
+  "top_cam_pose": {
+    "pos_m": [0.348, -0.085, 0.628],
+    "xyaxes": [0.964568, -0.208547, -0.161604, 0.220574, 0.973508, 0.060246],
+    "height_and_tilt_fitted": true
+  },
+  "frames": [
+    {
+      "frame": "ep01 (frame 0)",
+      "paper_corner_rmse_px": 10.41,
+      "paper_corners_tl_bl_br_px": [12.4, 9.8, 8.6],
+      "sponge_center_error_px": 24.55,
+      "desk_front_edge_rmse_px": 2.34
+    },
+    {
+      "frame": "ep05 (frame 0)",
+      "paper_corner_rmse_px": 2.35,
+      "paper_corners_tl_bl_br_px": [1.7, 2.4, 2.8],
+      "sponge_center_error_px": 19.48,
+      "desk_front_edge_rmse_px": 2.46
+    },
+    {
+      "frame": "ep10 (frame 0)",
+      "paper_corner_rmse_px": 10.88,
+      "paper_corners_tl_bl_br_px": [14.8, 9.4, 6.9],
+      "sponge_center_error_px": 6.76,
+      "desk_front_edge_rmse_px": 2.91
+    }
+  ],
+  "layout_check_20261129": {
+    "image": "top_still_1.jpg",
+    "report_path": "results/layout_check/layout_check_report.json",
+    "sponge_sim_uv": [498.89, 259.91],
+    "sponge_real_uv": [432.62, 242.22],
+    "sponge_error_px": 68.58,
+    "paper_sim_uv": [417.40, 73.46],
+    "paper_real_uv": [392.42, 112.01],
+    "paper_error_px": 45.93
+  }
+}
