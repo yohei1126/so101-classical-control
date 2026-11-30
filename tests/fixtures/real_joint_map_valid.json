@@ -1,0 +1,353 @@
+{
+  "schema_version": "real-joint-map/1",
+  "date": "2026-11-30T00:00:00Z",
+  "robot_id": "follower",
+  "robot_calibration_id": "follower:cf56342c2773",
+  "calibration_path": null,
+  "calibration_sha256": "cf56342c27731ab7f24c45047ebc3d0d601deac1943590ddf5aec456bbce9b80",
+  "tolerance_rad": 0.08726646259971647,
+  "scale_rel_tolerance": 0.15,
+  "poses_used": [
+    {
+      "name": "mjcf_home",
+      "description": "MJCF zero pose with gripper closed",
+      "mjcf_target_rad": {
+        "shoulder_pan": 0.0,
+        "shoulder_lift": 0.0,
+        "elbow_flex": 0.0,
+        "wrist_flex": 0.0,
+        "wrist_roll": 0.0,
+        "gripper": 0.0
+      },
+      "lerobot_reading": {
+        "shoulder_pan.pos": -5.0,
+        "shoulder_lift.pos": 10.0,
+        "elbow_flex.pos": 3.0,
+        "wrist_flex.pos": -8.0,
+        "wrist_roll.pos": 12.0,
+        "gripper.pos": 2.0
+      },
+      "num_samples": 5
+    },
+    {
+      "name": "shoulder_pan_plus45",
+      "description": "shoulder_pan +45 deg",
+      "mjcf_target_rad": {
+        "shoulder_pan": 0.7853981633974483,
+        "shoulder_lift": 0.0,
+        "elbow_flex": 0.0,
+        "wrist_flex": 0.0,
+        "wrist_roll": 0.0,
+        "gripper": 0.0
+      },
+      "lerobot_reading": {
+        "shoulder_pan.pos": 40.0,
+        "shoulder_lift.pos": 10.0,
+        "elbow_flex.pos": 3.0,
+        "wrist_flex.pos": -8.0,
+        "wrist_roll.pos": 12.0,
+        "gripper.pos": 2.0
+      },
+      "num_samples": 5
+    },
+    {
+      "name": "shoulder_lift_plus45",
+      "description": "shoulder_lift +45 deg (inverted motor sign -1)",
+      "mjcf_target_rad": {
+        "shoulder_pan": 0.0,
+        "shoulder_lift": 0.7853981633974483,
+        "elbow_flex": 0.0,
+        "wrist_flex": 0.0,
+        "wrist_roll": 0.0,
+        "gripper": 0.0
+      },
+      "lerobot_reading": {
+        "shoulder_pan.pos": -5.0,
+        "shoulder_lift.pos": -35.0,
+        "elbow_flex.pos": 3.0,
+        "wrist_flex.pos": -8.0,
+        "wrist_roll.pos": 12.0,
+        "gripper.pos": 2.0
+      },
+      "num_samples": 5
+    },
+    {
+      "name": "elbow_flex_plus45",
+      "description": "elbow_flex +45 deg",
+      "mjcf_target_rad": {
+        "shoulder_pan": 0.0,
+        "shoulder_lift": 0.0,
+        "elbow_flex": 0.7853981633974483,
+        "wrist_flex": 0.0,
+        "wrist_roll": 0.0,
+        "gripper": 0.0
+      },
+      "lerobot_reading": {
+        "shoulder_pan.pos": -5.0,
+        "shoulder_lift.pos": 10.0,
+        "elbow_flex.pos": 48.0,
+        "wrist_flex.pos": -8.0,
+        "wrist_roll.pos": 12.0,
+        "gripper.pos": 2.0
+      },
+      "num_samples": 5
+    },
+    {
+      "name": "wrist_flex_plus45",
+      "description": "wrist_flex +45 deg",
+      "mjcf_target_rad": {
+        "shoulder_pan": 0.0,
+        "shoulder_lift": 0.0,
+        "elbow_flex": 0.0,
+        "wrist_flex": 0.7853981633974483,
+        "wrist_roll": 0.0,
+        "gripper": 0.0
+      },
+      "lerobot_reading": {
+        "shoulder_pan.pos": -5.0,
+        "shoulder_lift.pos": 10.0,
+        "elbow_flex.pos": 3.0,
+        "wrist_flex.pos": 37.0,
+        "wrist_roll.pos": 12.0,
+        "gripper.pos": 2.0
+      },
+      "num_samples": 5
+    },
+    {
+      "name": "wrist_roll_plus45",
+      "description": "wrist_roll +45 deg (inverted motor sign -1)",
+      "mjcf_target_rad": {
+        "shoulder_pan": 0.0,
+        "shoulder_lift": 0.0,
+        "elbow_flex": 0.0,
+        "wrist_flex": 0.0,
+        "wrist_roll": 0.7853981633974483,
+        "gripper": 0.0
+      },
+      "lerobot_reading": {
+        "shoulder_pan.pos": -5.0,
+        "shoulder_lift.pos": 10.0,
+        "elbow_flex.pos": 3.0,
+        "wrist_flex.pos": -8.0,
+        "wrist_roll.pos": -33.0,
+        "gripper.pos": 2.0
+      },
+      "num_samples": 5
+    },
+    {
+      "name": "gripper_open",
+      "description": "gripper open 100%",
+      "mjcf_target_rad": {
+        "shoulder_pan": 0.0,
+        "shoulder_lift": 0.0,
+        "elbow_flex": 0.0,
+        "wrist_flex": 0.0,
+        "wrist_roll": 0.0,
+        "gripper": 1.7453292
+      },
+      "lerobot_reading": {
+        "shoulder_pan.pos": -5.0,
+        "shoulder_lift.pos": 10.0,
+        "elbow_flex.pos": 3.0,
+        "wrist_flex.pos": -8.0,
+        "wrist_roll.pos": 12.0,
+        "gripper.pos": 98.0
+      },
+      "num_samples": 5
+    }
+  ],
+  "joints": {
+    "shoulder_pan": {
+      "unit_in": "deg",
+      "nominal_scale_rad_per_unit": 0.017453292519943295,
+      "fitted_scale_rad_per_unit": 0.0174532925199433,
+      "scale_ratio": 1.0000000000000002,
+      "scale_check_passed": true,
+      "sign": 1,
+      "offset_rad": 0.08726646259971649,
+      "max_abs_residual_rad": 1.3877787807814457e-17,
+      "rms_residual_rad": 1.2848334892853078e-17,
+      "residuals_rad": [
+        -1.3877787807814457e-17,
+        0.0,
+        -1.3877787807814457e-17,
+        -1.3877787807814457e-17,
+        -1.3877787807814457e-17,
+        -1.3877787807814457e-17,
+        -1.3877787807814457e-17
+      ],
+      "pose_names": [
+        "mjcf_home",
+        "shoulder_pan_plus45",
+        "shoulder_lift_plus45",
+        "elbow_flex_plus45",
+        "wrist_flex_plus45",
+        "wrist_roll_plus45",
+        "gripper_open"
+      ]
+    },
+    "shoulder_lift": {
+      "unit_in": "deg",
+      "nominal_scale_rad_per_unit": 0.017453292519943295,
+      "fitted_scale_rad_per_unit": 0.017453292519943295,
+      "scale_ratio": 1.0,
+      "scale_check_passed": true,
+      "sign": -1,
+      "offset_rad": 0.17453292519943298,
+      "max_abs_residual_rad": 2.7755575615628914e-17,
+      "rms_residual_rad": 2.5696669785706156e-17,
+      "residuals_rad": [
+        -2.7755575615628914e-17,
+        -2.7755575615628914e-17,
+        0.0,
+        -2.7755575615628914e-17,
+        -2.7755575615628914e-17,
+        -2.7755575615628914e-17,
+        -2.7755575615628914e-17
+      ],
+      "pose_names": [
+        "mjcf_home",
+        "shoulder_pan_plus45",
+        "shoulder_lift_plus45",
+        "elbow_flex_plus45",
+        "wrist_flex_plus45",
+        "wrist_roll_plus45",
+        "gripper_open"
+      ]
+    },
+    "elbow_flex": {
+      "unit_in": "deg",
+      "nominal_scale_rad_per_unit": 0.017453292519943295,
+      "fitted_scale_rad_per_unit": 0.0174532925199433,
+      "scale_ratio": 1.0000000000000002,
+      "scale_check_passed": true,
+      "sign": 1,
+      "offset_rad": -0.052359877559829904,
+      "max_abs_residual_rad": 1.3877787807814457e-17,
+      "rms_residual_rad": 1.2848334892853078e-17,
+      "residuals_rad": [
+        1.3877787807814457e-17,
+        1.3877787807814457e-17,
+        1.3877787807814457e-17,
+        0.0,
+        1.3877787807814457e-17,
+        1.3877787807814457e-17,
+        1.3877787807814457e-17
+      ],
+      "pose_names": [
+        "mjcf_home",
+        "shoulder_pan_plus45",
+        "shoulder_lift_plus45",
+        "elbow_flex_plus45",
+        "wrist_flex_plus45",
+        "wrist_roll_plus45",
+        "gripper_open"
+      ]
+    },
+    "wrist_flex": {
+      "unit_in": "deg",
+      "nominal_scale_rad_per_unit": 0.017453292519943295,
+      "fitted_scale_rad_per_unit": 0.0174532925199433,
+      "scale_ratio": 1.0000000000000002,
+      "scale_check_passed": true,
+      "sign": 1,
+      "offset_rad": 0.13962634015954636,
+      "max_abs_residual_rad": 0.0,
+      "rms_residual_rad": 0.0,
+      "residuals_rad": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "pose_names": [
+        "mjcf_home",
+        "shoulder_pan_plus45",
+        "shoulder_lift_plus45",
+        "elbow_flex_plus45",
+        "wrist_flex_plus45",
+        "wrist_roll_plus45",
+        "gripper_open"
+      ]
+    },
+    "wrist_roll": {
+      "unit_in": "deg",
+      "nominal_scale_rad_per_unit": 0.017453292519943295,
+      "fitted_scale_rad_per_unit": 0.017453292519943295,
+      "scale_ratio": 1.0,
+      "scale_check_passed": true,
+      "sign": -1,
+      "offset_rad": 0.20943951023931956,
+      "max_abs_residual_rad": 0.0,
+      "rms_residual_rad": 0.0,
+      "residuals_rad": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "pose_names": [
+        "mjcf_home",
+        "shoulder_pan_plus45",
+        "shoulder_lift_plus45",
+        "elbow_flex_plus45",
+        "wrist_flex_plus45",
+        "wrist_roll_plus45",
+        "gripper_open"
+      ]
+    },
+    "gripper": {
+      "unit_in": "pct_0_100",
+      "nominal_scale_rad_per_unit": 0.017453292,
+      "fitted_scale_rad_per_unit": 0.0181805125,
+      "scale_ratio": 1.0416666666666667,
+      "scale_check_passed": true,
+      "sign": 1,
+      "offset_rad": -0.024933274285714246,
+      "max_abs_residual_rad": 0.059839858285714476,
+      "rms_residual_rad": 0.024429519846742766,
+      "residuals_rad": [
+        -0.009973309714285752,
+        -0.009973309714285752,
+        -0.009973309714285752,
+        -0.009973309714285752,
+        -0.009973309714285752,
+        -0.009973309714285752,
+        0.059839858285714476
+      ],
+      "pose_names": [
+        "mjcf_home",
+        "shoulder_pan_plus45",
+        "shoulder_lift_plus45",
+        "elbow_flex_plus45",
+        "wrist_flex_plus45",
+        "wrist_roll_plus45",
+        "gripper_open"
+      ],
+      "closed_reading": 2.0,
+      "open_reading": 98.0,
+      "mjcf_range_rad": [
+        0.0,
+        1.7453292
+      ]
+    }
+  },
+  "residuals": {
+    "max_abs_residual_rad": 0.059839858285714476,
+    "per_joint_max_abs_rad": {
+      "shoulder_pan": 1.3877787807814457e-17,
+      "shoulder_lift": 2.7755575615628914e-17,
+      "elbow_flex": 1.3877787807814457e-17,
+      "wrist_flex": 0.0,
+      "wrist_roll": 0.0,
+      "gripper": 0.059839858285714476
+    },
+    "within_tolerance": true
+  }
+}
