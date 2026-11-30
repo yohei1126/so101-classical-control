@@ -25,6 +25,7 @@ __all__ = [
     "dry_run_main",
     "layout39_target_poses",
     "real_run_main",
+    "run_home_only_on_real_backend",
     "run_layout39_on_real_backend",
 ]
 
@@ -76,11 +77,21 @@ def run_layout39_on_real_backend(
     video_basename: str | None = None,
     notes: Sequence[str] | None = None,
 ) -> tuple[dict[str, Any], Path | None, Path | None]:
-    """Plan and execute the default ``layout39`` trajectory and log ``run-record/1``."""
+    """Plan and execute the default ``layout39`` trajectory in dry-run and log ``run-record/1``.
+
+    Live hardware execution of the MJCF pick-and-place plan is refused (保留) until
+    the MJCF-to-LeRobot zero/sign correspondence is measured.
+    """
+    if not backend.dry_run:
+        raise RuntimeError(
+            "refusing to run MJCF pick-and-place plan on live hardware: "
+            "MJCF-to-LeRobot zero/sign correspondence is unverified (保留); "
+            "use home-only mode until the frame correspondence is measured"
+        )
     resolved_dt_s = float(dt_s) if dt_s is not None else default_real_dt_s(conditions_path)
     backend.connect()
     if move_home_first:
-        backend.move_to_home(duration_s=home_duration_s)
+        backend.move_to_home(duration_s=home_duration_s, hz=1.0 / resolved_dt_s)
 
     sponge_pose, paper_pose = layout39_target_poses(conditions_path)
     start_time = backend.time_s
@@ -218,6 +229,7 @@ def dry_run_main(argv: Sequence[str] | None = None) -> int:
 
     print(f"dry_run: {record['metrics']['extra']['dry_run']}")
     print(f"backend: {record['metrics']['extra']['backend']}")
+    print(f"control_hz: {record['control_hz']:.1f}")
     print(f"commands_logged: {stats.commands_logged}")
     print(f"max_observed_step_delta_rad: {stats.max_observed_step_delta_rad:.6f}")
     print(f"joint_limit_clamps: {stats.joint_limit_clamps}")
@@ -229,16 +241,111 @@ def dry_run_main(argv: Sequence[str] | None = None) -> int:
     return 0
 
 
+def run_home_only_on_real_backend(
+    backend: RealBackend,
+    *,
+    duration_s: float = 4.0,
+    hz: float | None = None,
+    settle_s: float = 0.5,
+    conditions_path: str | Path = DEFAULT_CONDITIONS_PATH,
+    out_dir: str | Path | None = None,
+    success: bool | None = None,
+    video_basename: str | None = None,
+    notes: Sequence[str] | None = None,
+) -> tuple[dict[str, Any], Path | None, Path | None]:
+    """Command only ``initial_pose.real_commanded_home`` TARGET and log ``run-record/1``."""
+    resolved_hz = float(hz) if hz is not None else 1.0 / default_real_dt_s(conditions_path)
+    backend.connect()
+    start_time = backend.time_s
+    backend.move_to_home(duration_s=duration_s, hz=resolved_hz)
+    backend.step(settle_s)
+    completion_time_s = backend.time_s - start_time
+
+    stats = backend.safety_stats
+    cal_path = backend.calibration_path
+    calibration_slot: Path | Unavailable = (
+        cal_path
+        if cal_path.is_file()
+        else Unavailable("real calibration file not present at logged path")
+    )
+
+    notes_list: list[str] = ["home_only=True; pick-and-place plan disabled (保留)"]
+    if backend.dry_run:
+        notes_list.append("dry_run=True; no motor commands sent to hardware")
+    if notes:
+        notes_list.extend(str(item) for item in notes)
+
+    extra: dict[str, Any] = {
+        "backend": "so101_real",
+        "mode": "home_only",
+        "dry_run": backend.dry_run,
+        "commands_logged": stats.commands_logged,
+        "joint_limit_clamps": stats.joint_limit_clamps,
+        "delta_limit_trips": stats.delta_limit_trips,
+        "max_observed_step_delta_rad": stats.max_observed_step_delta_rad,
+    }
+    if video_basename is not None:
+        extra["video_basename"] = video_basename
+
+    record = build_record(
+        environment="so101_real",
+        runner_kind="classical",
+        runner_name="real_home_only",
+        control_hz=resolved_hz,
+        artifacts={
+            "policy": Unavailable("home-only bring-up does not use a learned policy"),
+            "condition": Path(conditions_path),
+            "mjcf": Unavailable("home-only bring-up commands sourced LeRobot TARGET, not MJCF"),
+            "calibration": calibration_slot,
+        },
+        metrics={
+            "success": success,
+            "completion_time_s": completion_time_s,
+            "final_sponge_position_m": None,
+            "final_paper_position_m": None,
+            "logged_steps": stats.commands_logged,
+            "video_frames": None,
+            "notes": notes_list,
+            "extra": extra,
+        },
+    )
+
+    record_path: Path | None = None
+    commands_path: Path | None = None
+    if out_dir is not None:
+        out_folder = Path(out_dir)
+        record_path = write_record(record, out_folder)
+        commands_path = out_folder / f"{record['run_id']}_commands.json"
+        commands_payload = [asdict(entry) for entry in backend.command_log]
+        commands_path.write_text(
+            json.dumps(commands_payload, indent=2) + "\n", encoding="utf-8"
+        )
+    return record, record_path, commands_path
+
+
 def real_run_main(argv: Sequence[str] | None = None) -> int:
-    """CLI entry point for ``so101-real-run`` (requires ``--i-am-at-the-robot``)."""
+    """CLI entry point for ``so101-real-run`` (home-only; requires ``--i-am-at-the-robot``)."""
     parser = argparse.ArgumentParser(
         prog="so101-real-run",
-        description="Move the physical SO-101 to home at low speed and run the layout39 plan.",
+        description=(
+            "Move the physical SO-101 to the sourced home pose at low speed. "
+            "The MJCF pick-and-place plan path is disabled (保留) until "
+            "frame correspondence is measured."
+        ),
     )
     parser.add_argument(
         "--i-am-at-the-robot",
         action="store_true",
         help="Required explicit confirmation before enabling motor commands.",
+    )
+    parser.add_argument(
+        "--mode",
+        choices=("home", "plan"),
+        default="home",
+        help=(
+            "Execution mode (default: home). 'plan' is refused (保留) until "
+            "frame correspondence is measured."
+        ),
     )
     parser.add_argument("--port", default=DEFAULT_PORT, help="Serial port for SO101Follower.")
     parser.add_argument("--robot-id", default="follower", help="LeRobot robot calibration id.")
@@ -304,6 +411,16 @@ def real_run_main(argv: Sequence[str] | None = None) -> int:
         )
         return 2
 
+    if args.mode == "plan":
+        print(
+            "error: refusing to run MJCF pick-and-place plan on physical SO-101: "
+            "MJCF-to-LeRobot zero/sign correspondence is unverified (保留); "
+            "use default --mode home until frame correspondence is measured",
+            file=sys.stderr,
+        )
+        return 2
+
+    resolved_hz = (1.0 / args.dt) if args.dt is not None else None
     with RealBackend(
         port=args.port,
         robot_id=args.robot_id,
@@ -312,19 +429,20 @@ def real_run_main(argv: Sequence[str] | None = None) -> int:
         dry_run=False,
         disable_torque_on_disconnect=args.release,
     ) as backend:
-        record, record_path, commands_path = run_layout39_on_real_backend(
+        record, record_path, commands_path = run_home_only_on_real_backend(
             backend,
-            dt_s=args.dt,
+            duration_s=args.home_duration_s,
+            hz=resolved_hz,
             conditions_path=args.conditions,
             out_dir=args.out,
-            move_home_first=True,
-            home_duration_s=args.home_duration_s,
             success=_parse_success_flag(args.success),
             video_basename=args.video_basename,
             notes=args.notes,
         )
         stats = backend.safety_stats
 
+    print(f"mode: {record['metrics']['extra']['mode']}")
+    print(f"control_hz: {record['control_hz']:.1f}")
     print(f"commands_logged: {stats.commands_logged}")
     print(f"max_observed_step_delta_rad: {stats.max_observed_step_delta_rad:.6f}")
     print(f"joint_limit_clamps: {stats.joint_limit_clamps}")

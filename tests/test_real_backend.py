@@ -15,29 +15,51 @@ from so101_classical_control.eval.run_log import load_record
 from so101_classical_control.goals import GRIPPER_OPEN_RAD
 from so101_classical_control.real import RealBackend
 from so101_classical_control.real.backend import (
+    DEFAULT_CONTROL_HZ,
     GRIPPER_RANGE_RAD,
     MAX_STEP_DELTA_RAD,
     REAL_JOINT_LIMIT_SPECS,
     REAL_JOINT_LIMITS_RAD,
     lerobot_to_radians,
     radians_to_lerobot,
+    real_home_pose_rad,
 )
 from so101_classical_control.real.cli import (
     dry_run_main,
     real_run_main,
+    run_home_only_on_real_backend,
     run_layout39_on_real_backend,
 )
 from so101_classical_control.sim.scene import scene_xml_path
 
 
+class FakeMotorBus:
+    """Minimal fake motor bus tracking torque state."""
+
+    def __init__(self) -> None:
+        self.torque_enabled = False
+        self.disable_torque_calls = 0
+
+    def disable_torque(self) -> None:
+        self.disable_torque_calls += 1
+        self.torque_enabled = False
+
+
 class FakeSO101Robot:
     """In-memory fake LeRobot ``SO101Follower`` bus for deterministic safety tests."""
 
-    def __init__(self, *, calibrated: bool = True) -> None:
+    def __init__(
+        self,
+        *,
+        calibrated: bool = True,
+        connect_error: Exception | None = None,
+    ) -> None:
         self.is_connected = False
         self.is_calibrated = calibrated
+        self.connect_error = connect_error
         self.connect_calls = 0
         self.disconnect_calls = 0
+        self.bus = FakeMotorBus()
         self.sent_actions: list[dict[str, float]] = []
         self.state: dict[str, float] = {
             "shoulder_pan.pos": -4.0,
@@ -50,7 +72,11 @@ class FakeSO101Robot:
 
     def connect(self, calibrate: bool = True) -> None:
         self.connect_calls += 1
+        # Mimics SO101Follower.connect(calibrate=False) -> configure() enabling torque.
+        self.bus.torque_enabled = True
         self.is_connected = True
+        if self.connect_error is not None:
+            raise self.connect_error
 
     def get_observation(self) -> dict[str, Any]:
         return dict(self.state)
@@ -248,11 +274,98 @@ def test_dry_run_cli_and_guarded_real_cli(
     out = capsys.readouterr().out
     assert "dry_run: True" in out
     assert "backend: so101_real" in out
+    assert "control_hz: 30.0" in out
 
     rc_no_flag = real_run_main(["--calibration", str(cal_file)])
     assert rc_no_flag == 2
     err = capsys.readouterr().err
     assert "--i-am-at-the-robot" in err
+
+    rc_plan = real_run_main(
+        ["--i-am-at-the-robot", "--mode", "plan", "--calibration", str(cal_file)]
+    )
+    assert rc_plan == 2
+    err_plan = capsys.readouterr().err
+    assert "unverified" in err_plan
+
+
+def test_golden_real_home_pose_matches_sourced_lerobot_target() -> None:
+    expected_target = {
+        "shoulder_pan.pos": -4.0,
+        "shoulder_lift.pos": -67.0,
+        "elbow_flex.pos": 92.0,
+        "wrist_flex.pos": 64.0,
+        "wrist_roll.pos": -9.0,
+        "gripper.pos": 32.0,
+    }
+    converted = radians_to_lerobot(real_home_pose_rad())
+    for key, expected in expected_target.items():
+        assert converted[key] == pytest.approx(expected, abs=1e-9)
+
+
+def test_live_plan_is_refused_and_home_only_uses_30hz_default(tmp_path: Path) -> None:
+    cal_file = _write_fake_calibration(tmp_path / "follower.json")
+    fake = FakeSO101Robot()
+    with RealBackend(dry_run=False, calibration_path=cal_file, robot=fake) as backend:
+        with pytest.raises(RuntimeError, match="unverified"):
+            run_layout39_on_real_backend(backend)
+
+    fake_home = FakeSO101Robot()
+    fake_home.state["shoulder_pan.pos"] = 0.0
+    out_dir = tmp_path / "home_only_out"
+    with RealBackend(
+        dry_run=True,
+        calibration_path=cal_file,
+        robot=fake_home,
+        max_step_delta_rad=10.0,
+    ) as backend:
+        record, record_path, commands_path = run_home_only_on_real_backend(
+            backend, duration_s=0.2, out_dir=out_dir
+        )
+
+    assert DEFAULT_CONTROL_HZ == pytest.approx(30.0)
+    assert record["control_hz"] == pytest.approx(30.0)
+    assert record["metrics"]["extra"]["mode"] == "home_only"
+    assert record["metrics"]["logged_steps"] == 6
+    assert record_path is not None and record_path.is_file()
+    assert commands_path is not None and commands_path.is_file()
+
+
+def test_failed_connect_disables_torque_regardless_of_release(tmp_path: Path) -> None:
+    cal_file = _write_fake_calibration(tmp_path / "follower.json")
+
+    uncal = FakeSO101Robot(calibrated=False)
+    backend_uncal = RealBackend(
+        dry_run=False,
+        calibration_path=cal_file,
+        disable_torque_on_disconnect=False,
+        robot=uncal,
+    )
+    with pytest.raises(RuntimeError, match="not calibrated"):
+        backend_uncal.connect()
+    assert uncal.bus.disable_torque_calls == 1
+    assert uncal.bus.torque_enabled is False
+    assert uncal.is_connected is False
+
+    failing = FakeSO101Robot(calibrated=True, connect_error=OSError("bus timeout"))
+    backend_fail = RealBackend(
+        dry_run=False,
+        calibration_path=cal_file,
+        disable_torque_on_disconnect=False,
+        robot=failing,
+    )
+    with pytest.raises(OSError, match="bus timeout"):
+        backend_fail.connect()
+    assert failing.bus.disable_torque_calls == 1
+    assert failing.bus.torque_enabled is False
+    assert failing.is_connected is False
+
+
+def test_calibration_path_must_match_robot_id_for_lerobot(tmp_path: Path) -> None:
+    cal_file = _write_fake_calibration(tmp_path / "custom_name.json")
+    backend = RealBackend(dry_run=False, robot_id="follower", calibration_path=cal_file)
+    with pytest.raises(ValueError, match="does not match SO101Follower expected path"):
+        backend._build_lerobot_follower()
 
 
 def test_lerobot_unit_roundtrip_and_move_to_home(tmp_path: Path) -> None:

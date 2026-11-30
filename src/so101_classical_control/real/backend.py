@@ -76,7 +76,14 @@ REAL_LIMIT_MARGIN_RAD: Final[float] = 0.05
 #: Maximum per-step joint change in radians.
 #: Source: ``lerobot-hw/scripts/real_common.py`` (``--max-relative-target 5.0`` deg);
 #: 保留 for classical-control real-robot verification in Issue #42.
+#: Note: the in-process limiter in :meth:`RealBackend.command_joint_targets` caps
+#: step delta against the *last commanded* target (``_last_commanded``), whereas
+#: ``lerobot==0.6.1`` ``SO101FollowerConfig(max_relative_target=5.0)`` clips
+#: against the *measured* position on the live hardware path.
 MAX_STEP_DELTA_RAD: Final[float] = math.radians(5.0)
+
+#: Default control loop rate in Hz for physical SO-101 motion (``control.real_hz``).
+DEFAULT_CONTROL_HZ: Final[float] = 30.0
 
 
 @dataclass(frozen=True)
@@ -349,15 +356,44 @@ class RealBackend(RobotBackend):
 
         if self._robot is None:
             self._robot = self._build_lerobot_follower()
-        if not self._robot.is_connected:
-            self._robot.connect(calibrate=False)
-        if not self._robot.is_calibrated:
-            self._robot.disconnect()
-            raise RuntimeError("SO-101 arm is not calibrated; run lerobot-calibrate first")
+        try:
+            if not self._robot.is_connected:
+                self._robot.connect(calibrate=False)
+            if not self._robot.is_calibrated:
+                raise RuntimeError("SO-101 arm is not calibrated; run lerobot-calibrate first")
+        except BaseException:
+            # SO101Follower.connect(calibrate=False) runs configure(), which re-enables
+            # torque. Always disable torque on a failed connect regardless of --release.
+            self._disable_torque_and_disconnect_on_failure(self._robot)
+            raise
         self._connected = True
         self._start_monotonic = time.monotonic()
 
+    def _disable_torque_and_disconnect_on_failure(self, robot: LeRobotBusLike) -> None:
+        bus = getattr(robot, "bus", None)
+        if bus is not None and hasattr(bus, "disable_torque"):
+            try:
+                bus.disable_torque()
+            except Exception as error:
+                logger.warning("failed to disable motor torque after connect failure: %s", error)
+        elif hasattr(robot, "disable_torque"):
+            try:
+                robot.disable_torque()
+            except Exception as error:
+                logger.warning("failed to disable motor torque after connect failure: %s", error)
+        if robot.is_connected:
+            try:
+                robot.disconnect()
+            except Exception as error:
+                logger.warning("failed to disconnect robot after connect failure: %s", error)
+
     def _build_lerobot_follower(self) -> LeRobotBusLike:
+        expected_cal_path = self._calibration_path.parent / f"{self._robot_id}.json"
+        if expected_cal_path != self._calibration_path:
+            raise ValueError(
+                f"calibration path {self._calibration_path} does not match "
+                f"SO101Follower expected path {expected_cal_path} (robot_id={self._robot_id!r})"
+            )
         try:
             from lerobot.robots.so_follower import SO101Follower, SO101FollowerConfig
         except ImportError as error:
@@ -471,7 +507,9 @@ class RealBackend(RobotBackend):
         assert self._robot is not None
         self._robot.send_action(radians_to_lerobot({name: safe[name] for name in validated}))
 
-    def move_to_home(self, *, duration_s: float = 4.0, hz: float = 30.0) -> None:
+    def move_to_home(
+        self, *, duration_s: float = 4.0, hz: float = DEFAULT_CONTROL_HZ
+    ) -> None:
         """Smoothly interpolate from the current pose to :meth:`home_pose` at low speed."""
         self._ensure_open()
         self._ensure_connected()
