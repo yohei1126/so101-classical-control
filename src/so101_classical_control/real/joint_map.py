@@ -229,6 +229,7 @@ def fit_joint_map(
     robot_id: str = "follower",
     calibration_path: str | Path | None = None,
     date_utc: str | None = None,
+    dry_run: bool = False,
 ) -> dict[str, Any]:
     """Fit per-joint sign (+1/-1), offset (rad), and scale check from pose readings."""
     if len(poses) < 2:
@@ -288,6 +289,7 @@ def fit_joint_map(
         "robot_calibration_id": robot_cal_id,
         "calibration_path": cal_path_str,
         "calibration_sha256": cal_sha,
+        "dry_run": bool(dry_run),
         "tolerance_rad": MAX_JOINT_MAP_RESIDUAL_RAD,
         "scale_rel_tolerance": MAX_ARM_SCALE_REL_ERROR,
         "poses_used": normalized_poses,
@@ -453,6 +455,11 @@ def validate_joint_map_for_hardware(
     of ``null`` (e.g. a ``--dry-run`` map) is never usable on live hardware.
     """
     data = load_and_validate_joint_map(path, tolerance_rad=tolerance_rad)
+    if data.get("dry_run") is True:
+        raise ValueError(
+            "joint map is marked dry_run (synthetic identity); "
+            "a dry-run map cannot be used on live hardware"
+        )
     cal_sha = file_sha256(calibration_path)
     map_robot_id = data.get("robot_id")
     map_cal_sha = data.get("calibration_sha256")
@@ -680,6 +687,7 @@ def joint_map_main(argv: Sequence[str] | None = None) -> int:
             print("error: --from-poses JSON must be a list of pose objects", file=sys.stderr)
             return 2
         poses_data = raw_poses
+        dry_run_poses = False
     elif args.dry_run:
         poses_data = [
             {
@@ -698,6 +706,7 @@ def joint_map_main(argv: Sequence[str] | None = None) -> int:
             }
             for pose in DEFAULT_REFERENCE_POSES
         ]
+        dry_run_poses = True
     else:
         robot = build_lerobot_reader(
             port=args.port,
@@ -705,11 +714,13 @@ def joint_map_main(argv: Sequence[str] | None = None) -> int:
             calibration_path=args.calibration,
         )
         poses_data = collect_pose_readings(robot, samples=args.samples)
+        dry_run_poses = False
 
     joint_map = fit_joint_map(
         poses_data,
         robot_id=args.robot_id,
-        calibration_path=args.calibration,
+        calibration_path=None if dry_run_poses else args.calibration,
+        dry_run=dry_run_poses,
     )
     out_path = args.out_file or default_joint_map_output_path(args.out, robot_id=args.robot_id)
     write_joint_map(joint_map, out_path)

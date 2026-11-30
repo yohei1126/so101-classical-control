@@ -229,6 +229,43 @@ def test_joint_map_cli_from_poses_and_dry_run(tmp_path: Path) -> None:
     load_and_validate_joint_map(written[0])
 
 
+def test_dry_run_map_is_refused_on_live_hardware(tmp_path: Path) -> None:
+    # The calibration file exists so the pre-fix code would bind a matching SHA
+    # to the synthetic identity dry-run poses and pass the hardware gate.
+    cal_file = _write_fake_calibration(tmp_path / "follower.json")
+    out_file = tmp_path / "dry_run_map.json"
+    rc = joint_map_main(
+        [
+            "--dry-run",
+            "--calibration",
+            str(cal_file),
+            "--out-file",
+            str(out_file),
+        ]
+    )
+    assert rc == 0
+
+    written = json.loads(out_file.read_text(encoding="utf-8"))
+    assert written["calibration_sha256"] is None
+    assert written["dry_run"] is True
+    # The synthetic map still passes structural / residual validation.
+    load_and_validate_joint_map(out_file)
+
+    with pytest.raises(ValueError, match="dry_run"):
+        validate_joint_map_for_hardware(
+            out_file, robot_id="follower", calibration_path=cal_file
+        )
+
+    with pytest.raises(ValueError, match="dry_run"):
+        RealBackend(
+            dry_run=False,
+            mode="plan",
+            joint_map_path=out_file,
+            calibration_path=cal_file,
+            robot=_FakeReaderRobot([]),
+        )
+
+
 def test_plan_mode_refuses_missing_invalid_or_out_of_tolerance_map(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
