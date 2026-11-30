@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import signal
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -28,6 +29,7 @@ from so101_classical_control.real.backend import DEFAULT_CALIBRATION_PATH, DEFAU
 from so101_classical_control.real.joint_map import (
     DEFAULT_JOINT_MAP_DIR,
     DEFAULT_REFERENCE_POSES,
+    _disable_torque_and_disconnect_on_failure,
     _disable_torque_immediately,
     build_lerobot_reader,
     default_joint_map_output_path,
@@ -104,9 +106,15 @@ class _RobotPoller:
         self.robot = build_lerobot_reader(
             port=port, robot_id=robot_id, calibration_path=calibration_path
         )
-        if not self.robot.is_connected:
-            self.robot.connect(calibrate=False)
-        _disable_torque_immediately(self.robot)
+        try:
+            if not self.robot.is_connected:
+                self.robot.connect(calibrate=False)
+            _disable_torque_immediately(self.robot)
+            if not self.robot.is_calibrated:
+                raise RuntimeError("SO-101 arm is not calibrated; run lerobot-calibrate first")
+        except BaseException:
+            _disable_torque_and_disconnect_on_failure(self.robot)
+            raise
         self.bus_lock = threading.Lock()
         self.latest: dict[str, float] = {j: 0.0 for j in JOINT_NAMES}
         self.last_error: str | None = None
@@ -141,11 +149,15 @@ class _RobotPoller:
 
     def close(self) -> None:
         self.running = False
+        self._thread.join(timeout=2.0)
+        # If the poller is still inside get_observation, do not wait forever
+        # on the lock; torque-off must still run.
+        acquired = self.bus_lock.acquire(timeout=1.0)
         try:
-            if self.robot.is_connected:
-                self.robot.disconnect()
-        except Exception:
-            pass
+            _disable_torque_and_disconnect_on_failure(self.robot)
+        finally:
+            if acquired:
+                self.bus_lock.release()
 
 
 HTML_PAGE = """<!doctype html>
@@ -301,6 +313,10 @@ loadState();
 """
 
 
+def _raise_keyboard_interrupt(signum: int, frame: object) -> None:
+    raise KeyboardInterrupt
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="Live browser UI for SO-101 joint-map.")
     ap.add_argument("--port", default=DEFAULT_PORT)
@@ -315,142 +331,151 @@ def main() -> int:
 
     ref_jpegs = render_reference_jpegs()
     cam = _CameraThread(args.top_index)
-    poller = _RobotPoller(args.port, args.robot_id, args.calibration)
-    sampled_poses: dict[str, dict[str, Any]] = (
-        json.loads(args.restore.read_text(encoding="utf-8"))
-        if args.restore is not None and args.restore.is_file()
-        else {}
-    )
+    poller: _RobotPoller | None = None
+    server: ThreadingHTTPServer | None = None
+    previous_sigterm: Any = None
+    try:
+        # Treat SIGTERM like Ctrl-C so server shutdown always runs the cleanup below.
+        previous_sigterm = signal.signal(signal.SIGTERM, _raise_keyboard_interrupt)
+        poller = _RobotPoller(args.port, args.robot_id, args.calibration)
+        sampled_poses: dict[str, dict[str, Any]] = (
+            json.loads(args.restore.read_text(encoding="utf-8"))
+            if args.restore is not None and args.restore.is_file()
+            else {}
+        )
 
-    poses_meta = [
-        {
-            "name": p.name,
-            "description": p.description,
-            "mjcf_target_rad": dict(p.mjcf_target_rad),
-            "target_deg": {
-                j: (
-                    (p.mjcf_target_rad[j] / (math.radians(100.0) / 100.0))
-                    if j == "gripper"
-                    else math.degrees(p.mjcf_target_rad[j])
-                )
-                for j in JOINT_NAMES
-            },
-        }
-        for p in DEFAULT_REFERENCE_POSES
-    ]
+        poses_meta = [
+            {
+                "name": p.name,
+                "description": p.description,
+                "mjcf_target_rad": dict(p.mjcf_target_rad),
+                "target_deg": {
+                    j: (
+                        (p.mjcf_target_rad[j] / (math.radians(100.0) / 100.0))
+                        if j == "gripper"
+                        else math.degrees(p.mjcf_target_rad[j])
+                    )
+                    for j in JOINT_NAMES
+                },
+            }
+            for p in DEFAULT_REFERENCE_POSES
+        ]
 
-    class Handler(BaseHTTPRequestHandler):
-        def do_GET(self) -> None:
-            if self.path in ("/", "/index.html"):
-                self._send(200, "text/html; charset=utf-8", HTML_PAGE.encode("utf-8"))
-            elif self.path.startswith("/ref/") and self.path.endswith(".jpg"):
-                idx = int(self.path.split("/")[-1].split(".")[0])
-                self._send(200, "image/jpeg", ref_jpegs[idx])
-            elif self.path == "/state":
-                payload = json.dumps(
-                    {
-                        "joints": list(JOINT_NAMES),
-                        "live": poller.latest,
-                        "poses": poses_meta,
-                        "sampled": sampled_poses,
-                        "error": poller.last_error,
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                if self.path in ("/", "/index.html"):
+                    self._send(200, "text/html; charset=utf-8", HTML_PAGE.encode("utf-8"))
+                elif self.path.startswith("/ref/") and self.path.endswith(".jpg"):
+                    idx = int(self.path.split("/")[-1].split(".")[0])
+                    self._send(200, "image/jpeg", ref_jpegs[idx])
+                elif self.path == "/state":
+                    payload = json.dumps(
+                        {
+                            "joints": list(JOINT_NAMES),
+                            "live": poller.latest,
+                            "poses": poses_meta,
+                            "sampled": sampled_poses,
+                            "error": poller.last_error,
+                        }
+                    ).encode("utf-8")
+                    self._send(200, "application/json; charset=utf-8", payload)
+                elif self.path == "/stream/top":
+                    self.send_response(200)
+                    self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=frame")
+                    self.end_headers()
+                    try:
+                        while True:
+                            with cam.lock:
+                                data = cam.raw_jpeg
+                            if data is not None:
+                                self.wfile.write(
+                                    b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: "
+                                    + str(len(data)).encode()
+                                    + b"\r\n\r\n"
+                                    + data
+                                    + b"\r\n"
+                                )
+                            time.sleep(0.05)
+                    except (BrokenPipeError, ConnectionResetError):
+                        return
+                else:
+                    self.send_error(404)
+
+            def do_POST(self) -> None:
+                if self.path.startswith("/sample"):
+                    idx = int(self.path.split("idx=")[-1])
+                    spec = DEFAULT_REFERENCE_POSES[idx]
+                    reading = poller.sample_mean(samples=5)
+                    sampled_poses[spec.name] = {
+                        "name": spec.name,
+                        "description": spec.description,
+                        "mjcf_target_rad": dict(spec.mjcf_target_rad),
+                        "lerobot_reading": reading,
+                        "num_samples": 5,
                     }
-                ).encode("utf-8")
-                self._send(200, "application/json; charset=utf-8", payload)
-            elif self.path == "/stream/top":
-                self.send_response(200)
-                self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=frame")
-                self.end_headers()
-                try:
-                    while True:
-                        with cam.lock:
-                            data = cam.raw_jpeg
-                        if data is not None:
-                            self.wfile.write(
-                                b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: "
-                                + str(len(data)).encode()
-                                + b"\r\n\r\n"
-                                + data
-                                + b"\r\n"
-                            )
-                        time.sleep(0.05)
-                except (BrokenPipeError, ConnectionResetError):
-                    return
-            else:
-                self.send_error(404)
-
-        def do_POST(self) -> None:
-            if self.path.startswith("/sample"):
-                idx = int(self.path.split("idx=")[-1])
-                spec = DEFAULT_REFERENCE_POSES[idx]
-                reading = poller.sample_mean(samples=5)
-                sampled_poses[spec.name] = {
-                    "name": spec.name,
-                    "description": spec.description,
-                    "mjcf_target_rad": dict(spec.mjcf_target_rad),
-                    "lerobot_reading": reading,
-                    "num_samples": 5,
-                }
-                args.stills_dir.mkdir(parents=True, exist_ok=True)
-                still_path = args.stills_dir / f"{idx+1}_{spec.name}.jpg"
-                with cam.lock:
-                    jpg = cam.raw_jpeg
-                if jpg is not None:
-                    still_path.write_bytes(jpg)
-                msg = f"Sampled [{idx+1}/7] {spec.name} & saved {still_path}"
-                body = json.dumps({"ok": True, "message": msg}).encode()
-                self._send(200, "application/json", body)
-            elif self.path == "/fit":
-                ordered = [
-                    sampled_poses[p.name]
-                    for p in DEFAULT_REFERENCE_POSES
-                    if p.name in sampled_poses
-                ]
-                try:
-                    jmap = fit_joint_map(
-                        ordered, robot_id=args.robot_id, calibration_path=args.calibration
-                    )
-                    validate_joint_map(jmap)
-                    out_path = default_joint_map_output_path(args.out, robot_id=args.robot_id)
-                    write_joint_map(jmap, out_path)
-                    res = jmap["residuals"]
-                    msg = (
-                        f"PASS! Saved {out_path}\n"
-                        f"max_abs_residual_rad={res['max_abs_residual_rad']:.4f} "
-                        f"({math.degrees(res['max_abs_residual_rad']):.2f} deg)\n"
-                        f"within_tolerance={res['within_tolerance']}"
-                    )
+                    args.stills_dir.mkdir(parents=True, exist_ok=True)
+                    still_path = args.stills_dir / f"{idx+1}_{spec.name}.jpg"
+                    with cam.lock:
+                        jpg = cam.raw_jpeg
+                    if jpg is not None:
+                        still_path.write_bytes(jpg)
+                    msg = f"Sampled [{idx+1}/7] {spec.name} & saved {still_path}"
                     body = json.dumps({"ok": True, "message": msg}).encode()
                     self._send(200, "application/json", body)
-                except Exception as exc:
-                    self._send(
-                        200,
-                        "application/json",
-                        json.dumps({"ok": False, "message": f"ERROR: {exc}"}).encode(),
-                    )
-            else:
-                self.send_error(404)
+                elif self.path == "/fit":
+                    ordered = [
+                        sampled_poses[p.name]
+                        for p in DEFAULT_REFERENCE_POSES
+                        if p.name in sampled_poses
+                    ]
+                    try:
+                        jmap = fit_joint_map(
+                            ordered, robot_id=args.robot_id, calibration_path=args.calibration
+                        )
+                        validate_joint_map(jmap)
+                        out_path = default_joint_map_output_path(args.out, robot_id=args.robot_id)
+                        write_joint_map(jmap, out_path)
+                        res = jmap["residuals"]
+                        msg = (
+                            f"PASS! Saved {out_path}\n"
+                            f"max_abs_residual_rad={res['max_abs_residual_rad']:.4f} "
+                            f"({math.degrees(res['max_abs_residual_rad']):.2f} deg)\n"
+                            f"within_tolerance={res['within_tolerance']}"
+                        )
+                        body = json.dumps({"ok": True, "message": msg}).encode()
+                        self._send(200, "application/json", body)
+                    except Exception as exc:
+                        self._send(
+                            200,
+                            "application/json",
+                            json.dumps({"ok": False, "message": f"ERROR: {exc}"}).encode(),
+                        )
+                else:
+                    self.send_error(404)
 
-        def _send(self, code: int, ctype: str, body: bytes) -> None:
-            self.send_response(code)
-            self.send_header("Content-Type", ctype)
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
+            def _send(self, code: int, ctype: str, body: bytes) -> None:
+                self.send_response(code)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
 
-        def log_message(self, format: str, *args: object) -> None:
-            return
+            def log_message(self, format: str, *args: object) -> None:
+                return
 
-    server = ThreadingHTTPServer(("127.0.0.1", args.http_port), Handler)
-    print(f"Open in browser: http://127.0.0.1:{args.http_port}", flush=True)
-    try:
+        server = ThreadingHTTPServer(("127.0.0.1", args.http_port), Handler)
+        print(f"Open in browser: http://127.0.0.1:{args.http_port}", flush=True)
         server.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
         cam.stop()
-        poller.close()
-        server.server_close()
+        if poller is not None:
+            poller.close()
+        if server is not None:
+            server.server_close()
+        if previous_sigterm is not None:
+            signal.signal(signal.SIGTERM, previous_sigterm)
     return 0
 
 
