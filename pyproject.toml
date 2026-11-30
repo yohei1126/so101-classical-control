@@ -16,6 +16,7 @@ so101-layout-check = "so101_classical_control.eval.layout_check:main"
 so101-layout-live = "so101_classical_control.eval.layout_live:main"
 so101-real-dry-run = "so101_classical_control.real.cli:dry_run_main"
 so101-real-run = "so101_classical_control.real.cli:real_run_main"
+so101-real-joint-map = "so101_classical_control.real.joint_map:joint_map_main"
 
 [build-system]
 requires = ["hatchling"]

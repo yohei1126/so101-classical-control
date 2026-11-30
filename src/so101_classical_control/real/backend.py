@@ -275,11 +275,15 @@ class RealBackend(RobotBackend):
         calibration_path: str | Path = DEFAULT_CALIBRATION_PATH,
         conditions_path: str | Path = DEFAULT_CONDITIONS_PATH,
         dry_run: bool = True,
+        mode: str = "home",
+        joint_map_path: str | Path | None = None,
         max_step_delta_rad: float = MAX_STEP_DELTA_RAD,
         joint_limits: Mapping[str, tuple[float, float]] | None = None,
         disable_torque_on_disconnect: bool = True,
         robot: LeRobotBusLike | None = None,
     ) -> None:
+        if mode not in ("home", "plan"):
+            raise ValueError(f"mode must be 'home' or 'plan', got {mode!r}")
         if not math.isfinite(max_step_delta_rad) or max_step_delta_rad <= 0:
             raise ValueError(
                 f"max_step_delta_rad must be positive and finite, got {max_step_delta_rad!r}"
@@ -289,6 +293,18 @@ class RealBackend(RobotBackend):
         self._calibration_path = Path(calibration_path)
         self._conditions_path = Path(conditions_path)
         self._dry_run = dry_run
+        self._mode = mode
+        self._joint_map_path = Path(joint_map_path) if joint_map_path is not None else None
+        self._joint_map: dict[str, Any] | None = None
+        if self._joint_map_path is not None:
+            from .joint_map import load_and_validate_joint_map
+
+            self._joint_map = load_and_validate_joint_map(self._joint_map_path)
+        if self._mode == "plan" and not self._dry_run and self._joint_map is None:
+            raise ValueError(
+                "refusing RealBackend mode='plan' on live hardware without a validated "
+                "joint_map_path (Issue #42)"
+            )
         self._max_step_delta_rad = float(max_step_delta_rad)
         self._joint_limits = (
             dict(joint_limits) if joint_limits is not None else dict(REAL_JOINT_LIMITS_RAD)
@@ -313,6 +329,18 @@ class RealBackend(RobotBackend):
     @property
     def dry_run(self) -> bool:
         return self._dry_run
+
+    @property
+    def mode(self) -> str:
+        return self._mode
+
+    @property
+    def joint_map_path(self) -> Path | None:
+        return self._joint_map_path
+
+    @property
+    def joint_map(self) -> dict[str, Any] | None:
+        return dict(self._joint_map) if self._joint_map is not None else None
 
     @property
     def calibration_path(self) -> Path:
@@ -426,7 +454,12 @@ class RealBackend(RobotBackend):
         if self._dry_run and self._robot is None:
             return dict(self._dry_state)
         assert self._robot is not None
-        return lerobot_to_radians(self._robot.get_observation())
+        obs = self._robot.get_observation()
+        if self._joint_map is not None:
+            from .joint_map import lerobot_to_mjcf
+
+            return lerobot_to_mjcf(obs, self._joint_map)
+        return lerobot_to_radians(obs)
 
     def command_joint_targets(self, targets: Mapping[str, float]) -> None:
         self._ensure_open()
@@ -505,7 +538,13 @@ class RealBackend(RobotBackend):
             return
 
         assert self._robot is not None
-        self._robot.send_action(radians_to_lerobot({name: safe[name] for name in validated}))
+        targets_to_send = {name: safe[name] for name in validated}
+        if self._joint_map is not None:
+            from .joint_map import mjcf_to_lerobot
+
+            self._robot.send_action(mjcf_to_lerobot(targets_to_send, self._joint_map))
+        else:
+            self._robot.send_action(radians_to_lerobot(targets_to_send))
 
     def move_to_home(
         self, *, duration_s: float = 4.0, hz: float = DEFAULT_CONTROL_HZ

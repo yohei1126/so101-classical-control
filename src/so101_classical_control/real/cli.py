@@ -19,6 +19,7 @@ from ..eval.run_log import Unavailable, build_record, write_record
 from ..planning import plan_pick_and_place_trajectory
 from ..sim.scene import scene_xml_path
 from .backend import DEFAULT_CALIBRATION_PATH, DEFAULT_PORT, RealBackend
+from .joint_map import load_and_validate_joint_map, validate_joint_map
 
 __all__ = [
     "default_real_dt_s",
@@ -77,17 +78,20 @@ def run_layout39_on_real_backend(
     video_basename: str | None = None,
     notes: Sequence[str] | None = None,
 ) -> tuple[dict[str, Any], Path | None, Path | None]:
-    """Plan and execute the default ``layout39`` trajectory in dry-run and log ``run-record/1``.
+    """Plan and execute the default ``layout39`` trajectory and log ``run-record/1``.
 
-    Live hardware execution of the MJCF pick-and-place plan is refused (保留) until
-    the MJCF-to-LeRobot zero/sign correspondence is measured.
+    Live hardware execution of the MJCF pick-and-place plan is refused unless
+    ``backend`` is configured with ``mode="plan"`` and a validated joint map
+    whose residuals are within :data:`MAX_JOINT_MAP_RESIDUAL_RAD`.
     """
     if not backend.dry_run:
-        raise RuntimeError(
-            "refusing to run MJCF pick-and-place plan on live hardware: "
-            "MJCF-to-LeRobot zero/sign correspondence is unverified (保留); "
-            "use home-only mode until the frame correspondence is measured"
-        )
+        if backend.mode != "plan" or backend.joint_map is None:
+            raise RuntimeError(
+                "refusing to run MJCF pick-and-place plan on live hardware: "
+                "MJCF-to-LeRobot zero/sign correspondence is unverified; "
+                "pass mode='plan' with a validated joint_map_path"
+            )
+        validate_joint_map(backend.joint_map)
     resolved_dt_s = float(dt_s) if dt_s is not None else default_real_dt_s(conditions_path)
     backend.connect()
     if move_home_first:
@@ -343,9 +347,15 @@ def real_run_main(argv: Sequence[str] | None = None) -> int:
         choices=("home", "plan"),
         default="home",
         help=(
-            "Execution mode (default: home). 'plan' is refused (保留) until "
-            "frame correspondence is measured."
+            "Execution mode (default: home). 'plan' requires a validated "
+            "--joint-map JSON within residual tolerance."
         ),
+    )
+    parser.add_argument(
+        "--joint-map",
+        type=Path,
+        default=None,
+        help="Path to validated real-joint-map/1 JSON (required for --mode plan).",
     )
     parser.add_argument("--port", default=DEFAULT_PORT, help="Serial port for SO101Follower.")
     parser.add_argument("--robot-id", default="follower", help="LeRobot robot calibration id.")
@@ -412,13 +422,55 @@ def real_run_main(argv: Sequence[str] | None = None) -> int:
         return 2
 
     if args.mode == "plan":
-        print(
-            "error: refusing to run MJCF pick-and-place plan on physical SO-101: "
-            "MJCF-to-LeRobot zero/sign correspondence is unverified (保留); "
-            "use default --mode home until frame correspondence is measured",
-            file=sys.stderr,
-        )
-        return 2
+        if args.joint_map is None:
+            print(
+                "error: refusing to run MJCF pick-and-place plan on physical SO-101: "
+                "MJCF-to-LeRobot zero/sign correspondence is unverified; "
+                "pass --joint-map <path> or use default --mode home",
+                file=sys.stderr,
+            )
+            return 2
+        try:
+            load_and_validate_joint_map(args.joint_map)
+        except ValueError as error:
+            print(
+                f"error: refusing --mode plan: invalid joint map ({error})",
+                file=sys.stderr,
+            )
+            return 2
+        with RealBackend(
+            port=args.port,
+            robot_id=args.robot_id,
+            calibration_path=args.calibration,
+            conditions_path=args.conditions,
+            dry_run=False,
+            mode="plan",
+            joint_map_path=args.joint_map,
+            disable_torque_on_disconnect=args.release,
+        ) as backend:
+            record, record_path, commands_path = run_layout39_on_real_backend(
+                backend,
+                dt_s=args.dt,
+                conditions_path=args.conditions,
+                out_dir=args.out,
+                move_home_first=True,
+                home_duration_s=args.home_duration_s,
+                success=_parse_success_flag(args.success),
+                video_basename=args.video_basename,
+                notes=args.notes,
+            )
+            stats = backend.safety_stats
+        print("mode: plan")
+        print(f"control_hz: {record['control_hz']:.1f}")
+        print(f"commands_logged: {stats.commands_logged}")
+        print(f"max_observed_step_delta_rad: {stats.max_observed_step_delta_rad:.6f}")
+        print(f"joint_limit_clamps: {stats.joint_limit_clamps}")
+        print(f"delta_limit_trips: {stats.delta_limit_trips}")
+        if record_path is not None:
+            print(f"run_record: {record_path}")
+        if commands_path is not None:
+            print(f"command_log: {commands_path}")
+        return 0
 
     resolved_hz = (1.0 / args.dt) if args.dt is not None else None
     with RealBackend(
