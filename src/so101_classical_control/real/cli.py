@@ -12,6 +12,7 @@ from typing import Any
 
 import numpy as np
 
+from ..backend import JOINT_NAMES, RobotBackend  # noqa: F401
 from ..control.runner import execute_trajectory
 from ..eval.conditions import DEFAULT_CONDITIONS_PATH, load_conditions, lookup
 from ..eval.run_log import Unavailable, build_record, write_record
@@ -20,11 +21,31 @@ from ..sim.scene import scene_xml_path
 from .backend import DEFAULT_CALIBRATION_PATH, DEFAULT_PORT, RealBackend
 
 __all__ = [
+    "default_real_dt_s",
     "dry_run_main",
     "layout39_target_poses",
     "real_run_main",
     "run_layout39_on_real_backend",
 ]
+
+
+def default_real_dt_s(conditions_path: str | Path = DEFAULT_CONDITIONS_PATH) -> float:
+    """Return ``1.0 / control.real_hz`` from ``layout39_conditions.json``."""
+    conditions = load_conditions(conditions_path)
+    real_hz = float(lookup(conditions, "control.real_hz"))
+    if real_hz <= 0:
+        raise ValueError(f"control.real_hz must be positive, got {real_hz!r}")
+    return 1.0 / real_hz
+
+
+def _parse_success_flag(value: str) -> bool | None:
+    if value == "true":
+        return True
+    if value == "false":
+        return False
+    if value == "pending":
+        return None
+    raise ValueError(f"invalid --success value {value!r}")
 
 
 def layout39_target_poses(
@@ -45,14 +66,18 @@ def layout39_target_poses(
 def run_layout39_on_real_backend(
     backend: RealBackend,
     *,
-    dt_s: float = 0.02,
+    dt_s: float | None = None,
     settle_s: float = 0.5,
     conditions_path: str | Path = DEFAULT_CONDITIONS_PATH,
     out_dir: str | Path | None = None,
     move_home_first: bool = False,
     home_duration_s: float = 4.0,
+    success: bool | None = None,
+    video_basename: str | None = None,
+    notes: Sequence[str] | None = None,
 ) -> tuple[dict[str, Any], Path | None, Path | None]:
     """Plan and execute the default ``layout39`` trajectory and log ``run-record/1``."""
+    resolved_dt_s = float(dt_s) if dt_s is not None else default_real_dt_s(conditions_path)
     backend.connect()
     if move_home_first:
         backend.move_to_home(duration_s=home_duration_s)
@@ -64,9 +89,9 @@ def run_layout39_on_real_backend(
         paper_pose,
         backend.read_joint_positions(),
         backend.joint_limits,
-        dt_s=dt_s,
+        dt_s=resolved_dt_s,
     )
-    _commanded, _measured, timestamps = execute_trajectory(backend, trajectory)
+    commanded, measured, timestamps = execute_trajectory(backend, trajectory)
     backend.step(settle_s)
     completion_time_s = backend.time_s - start_time
 
@@ -78,11 +103,28 @@ def run_layout39_on_real_backend(
         else Unavailable("real calibration file not present at logged path")
     )
 
+    notes_list: list[str] = []
+    if backend.dry_run:
+        notes_list.append("dry_run=True; no motor commands sent to hardware")
+    if notes:
+        notes_list.extend(str(item) for item in notes)
+
+    extra: dict[str, Any] = {
+        "backend": "so101_real",
+        "dry_run": backend.dry_run,
+        "commands_logged": stats.commands_logged,
+        "joint_limit_clamps": stats.joint_limit_clamps,
+        "delta_limit_trips": stats.delta_limit_trips,
+        "max_observed_step_delta_rad": stats.max_observed_step_delta_rad,
+    }
+    if video_basename is not None:
+        extra["video_basename"] = video_basename
+
     record = build_record(
         environment="so101_real",
         runner_kind="classical",
         runner_name="classical_pick_and_place",
-        control_hz=1.0 / dt_s,
+        control_hz=1.0 / resolved_dt_s,
         artifacts={
             "policy": Unavailable("classical control does not use a learned policy"),
             "condition": Path(conditions_path),
@@ -90,25 +132,14 @@ def run_layout39_on_real_backend(
             "calibration": calibration_slot,
         },
         metrics={
-            "success": None,
+            "success": success,
             "completion_time_s": completion_time_s,
             "final_sponge_position_m": None,
             "final_paper_position_m": None,
             "logged_steps": len(timestamps),
             "video_frames": None,
-            "notes": (
-                ["dry_run=True; no motor commands sent to hardware"]
-                if backend.dry_run
-                else None
-            ),
-            "extra": {
-                "backend": "so101_real",
-                "dry_run": backend.dry_run,
-                "commands_logged": stats.commands_logged,
-                "joint_limit_clamps": stats.joint_limit_clamps,
-                "delta_limit_trips": stats.delta_limit_trips,
-                "max_observed_step_delta_rad": stats.max_observed_step_delta_rad,
-            },
+            "notes": notes_list or None,
+            "extra": extra,
         },
     )
 
@@ -121,6 +152,21 @@ def run_layout39_on_real_backend(
         commands_payload = [asdict(entry) for entry in backend.command_log]
         commands_path.write_text(
             json.dumps(commands_payload, indent=2) + "\n", encoding="utf-8"
+        )
+        trajectory_path = out_folder / f"{record['run_id']}_trajectory.json"
+        trajectory_payload = {
+            "unit": "rad",
+            "joint_names": list(JOINT_NAMES),
+            "timestamps_s": timestamps,
+            "measured_positions": [
+                [measured[name][i] for name in JOINT_NAMES] for i in range(len(timestamps))
+            ],
+            "commanded_targets": [
+                [commanded[name][i] for name in JOINT_NAMES] for i in range(len(timestamps))
+            ],
+        }
+        trajectory_path.write_text(
+            json.dumps(trajectory_payload, indent=2) + "\n", encoding="utf-8"
         )
     return record, record_path, commands_path
 
@@ -149,7 +195,12 @@ def dry_run_main(argv: Sequence[str] | None = None) -> int:
         default=DEFAULT_CONDITIONS_PATH,
         help="Path to layout39_conditions.json.",
     )
-    parser.add_argument("--dt", type=float, default=0.02, help="Control step dt in seconds.")
+    parser.add_argument(
+        "--dt",
+        type=float,
+        default=None,
+        help="Control step dt in seconds (default: 1 / control.real_hz from conditions).",
+    )
     args = parser.parse_args(argv)
 
     with RealBackend(
@@ -209,7 +260,12 @@ def real_run_main(argv: Sequence[str] | None = None) -> int:
         default=4.0,
         help="Duration in seconds for the initial low-speed move to home.",
     )
-    parser.add_argument("--dt", type=float, default=0.02, help="Control step dt in seconds.")
+    parser.add_argument(
+        "--dt",
+        type=float,
+        default=None,
+        help="Control step dt in seconds (default: 1 / control.real_hz from conditions).",
+    )
     parser.add_argument(
         "--out",
         type=Path,
@@ -220,6 +276,24 @@ def real_run_main(argv: Sequence[str] | None = None) -> int:
         "--release",
         action="store_true",
         help="Disable motor torque on disconnect (support the arm by hand).",
+    )
+    parser.add_argument(
+        "--success",
+        choices=("true", "false", "pending"),
+        default="pending",
+        help="Human-observed task outcome (goal.real_success).",
+    )
+    parser.add_argument(
+        "--video-basename",
+        default=None,
+        help="Optional rollout video filename archived in Hugging Face.",
+    )
+    parser.add_argument(
+        "--note",
+        action="append",
+        dest="notes",
+        default=None,
+        help="Optional note to attach to metrics.notes (repeatable).",
     )
     args = parser.parse_args(argv)
 
@@ -245,6 +319,9 @@ def real_run_main(argv: Sequence[str] | None = None) -> int:
             out_dir=args.out,
             move_home_first=True,
             home_duration_s=args.home_duration_s,
+            success=_parse_success_flag(args.success),
+            video_basename=args.video_basename,
+            notes=args.notes,
         )
         stats = backend.safety_stats
 

@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Any
 
 from .act_import import ImportPending, import_act_real_eval
+from .comparison_summary import export_comparison_bundle
 from .conditions import DEFAULT_CONDITIONS_PATH, load_conditions, validate_conditions
 from .preflight import CheckResult, Status, check_run, check_runs_comparable, overall_status
 from .run_log import load_record, write_record
@@ -139,6 +140,19 @@ def _cmd_import_act(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_export_comparison(args: argparse.Namespace) -> int:
+    outputs = export_comparison_bundle(
+        act_dir=args.act_dir,
+        classical_dir=args.classical_dir,
+        sim_dir=args.sim_dir,
+        out_dir=args.out_dir,
+        conditions_path=args.conditions,
+    )
+    for kind, path in outputs.items():
+        print(f"{kind}: {path}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Build the argument parser."""
     parser = argparse.ArgumentParser(prog="so101-preflight", description=__doc__.split("\n")[0])
@@ -190,6 +204,37 @@ def build_parser() -> argparse.ArgumentParser:
     p_imp.add_argument("--trials", type=Path, default=None, help="optional trials.json sidecar")
     p_imp.add_argument("--out", type=Path, required=True, help="directory for run-record JSON")
     p_imp.set_defaults(handler=_cmd_import_act)
+
+    p_exp = sub.add_parser(
+        "export-comparison",
+        help="export ACT vs Classical comparison Markdown, CSV, and PNG summary",
+    )
+    add_common(p_exp)
+    p_exp.add_argument(
+        "--act-dir",
+        type=Path,
+        default=Path("results/act_real_eval"),
+        help="directory of ACT run-record/1 JSONs",
+    )
+    p_exp.add_argument(
+        "--classical-dir",
+        type=Path,
+        default=Path("results/real_runs"),
+        help="directory of classical real run-record/1 JSONs",
+    )
+    p_exp.add_argument(
+        "--sim-dir",
+        type=Path,
+        default=None,
+        help="optional directory of classical simulation run-record/1 JSONs",
+    )
+    p_exp.add_argument(
+        "--out-dir",
+        type=Path,
+        default=Path("results"),
+        help="output directory for comparison_summary.{md,csv,png}",
+    )
+    p_exp.set_defaults(handler=_cmd_export_comparison)
 
     return parser
 

@@ -189,6 +189,7 @@ def test_dry_run_default_layout39_produces_run_record_1(tmp_path: Path) -> None:
     loaded = load_record(record_path)
     assert loaded["schema_version"] == "run-record/1"
     assert loaded["environment"] == "so101_real"
+    assert loaded["control_hz"] == pytest.approx(30.0)
     assert loaded["metrics"]["extra"]["backend"] == "so101_real"
     assert loaded["metrics"]["extra"]["dry_run"] is True
     assert loaded["metrics"]["extra"]["commands_logged"] == len(
@@ -196,6 +197,45 @@ def test_dry_run_default_layout39_produces_run_record_1(tmp_path: Path) -> None:
     )
     assert loaded["metrics"]["extra"]["commands_logged"] > 0
     assert loaded["metrics"]["extra"]["max_observed_step_delta_rad"] <= MAX_STEP_DELTA_RAD + 1e-9
+
+    traj_path = out_dir / f"{loaded['run_id']}_trajectory.json"
+    assert traj_path.is_file()
+    traj_payload = json.loads(traj_path.read_text(encoding="utf-8"))
+    assert traj_payload["unit"] == "rad"
+    assert len(traj_payload["measured_positions"]) == loaded["metrics"]["logged_steps"]
+
+    from so101_classical_control.eval.preflight_cli import main as preflight_main
+
+    assert (
+        preflight_main(
+            [
+                "check-run",
+                "--record",
+                str(record_path),
+                "--trajectory",
+                str(traj_path),
+                "--check-dynamics",
+            ]
+        )
+        == 0
+    )
+
+
+def test_real_run_outcome_and_video_metadata(tmp_path: Path) -> None:
+    cal_file = _write_fake_calibration(tmp_path / "follower.json")
+    out_dir = tmp_path / "meta_out"
+    with RealBackend(dry_run=True, calibration_path=cal_file) as backend:
+        record, _record_path, _commands_path = run_layout39_on_real_backend(
+            backend,
+            out_dir=out_dir,
+            success=True,
+            video_basename="classical_20261130_001.mp4",
+            notes=["trial 1 clean grasp"],
+        )
+
+    assert record["metrics"]["success"] is True
+    assert record["metrics"]["extra"]["video_basename"] == "classical_20261130_001.mp4"
+    assert "trial 1 clean grasp" in record["metrics"]["notes"]
 
 
 def test_dry_run_cli_and_guarded_real_cli(
