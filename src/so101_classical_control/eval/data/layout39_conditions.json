@@ -88,12 +88,12 @@
     "sim_success": {
       "rule": "sponge centre inside the paper rectangle (x and y) and sponge centre height at most rest_height_m, robot base frame",
       "sponge_half_extents_m": [
-        0.0525,
-        0.0325
+        0.055,
+        0.03
       ],
       "paper_half_extents_m": [
         0.15,
-        0.1025
+        0.10
       ],
       "rest_height_m": 0.05
     },

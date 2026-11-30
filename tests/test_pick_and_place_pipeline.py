@@ -5,9 +5,12 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from preflight_helpers import SCENE
 from so101_classical_control.backend import JOINT_NAMES
-from so101_classical_control.control import run_pick_and_place
+from so101_classical_control.control import execute_trajectory, run_pick_and_place
+from so101_classical_control.control.runner import _is_sponge_on_paper
 from so101_classical_control.eval.preflight import (
     SOFT_LIMIT_INSET_RAD,
     Status,
@@ -72,3 +75,23 @@ def test_run_pick_and_place_succeeds_and_passes_preflight(tmp_path: Path) -> Non
         c.check_id == "dynamics.torque_within_limits" and c.status is Status.PASS for c in checks
     )
     assert any(c.check_id == "joint_limits.targets" and c.status is Status.PASS for c in checks)
+
+
+@pytest.mark.parametrize("jaw_y_offset_m", (0.030, 0.035, 0.040, 0.045))
+def test_pick_and_place_succeeds_across_jaw_straddle_band(jaw_y_offset_m: float) -> None:
+    """Extended-reach grasp succeeds deterministically across the documented Y-straddle band."""
+    limits = joint_limits_from_mjcf(SCENE)
+    with SimBackend() as backend:
+        initial = observe_task_targets(backend)
+        trajectory = plan_pick_and_place_trajectory(
+            initial.sponge_pose,
+            initial.paper_pose,
+            backend.read_joint_positions(),
+            limits,
+            dt_s=0.02,
+            jaw_y_offset_m=jaw_y_offset_m,
+        )
+        execute_trajectory(backend, trajectory)
+        backend.step(0.5)
+        final = observe_task_targets(backend)
+        assert _is_sponge_on_paper(final.sponge_pose, final.paper_pose) is True

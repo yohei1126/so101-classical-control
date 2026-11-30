@@ -18,7 +18,7 @@ from ..sim.scene import scene_xml_path
 
 __all__ = ["PickAndPlaceResult", "execute_trajectory", "run_pick_and_place"]
 
-_PAPER_HALF_EXTENTS_M: Final[tuple[float, float]] = (0.15, 0.1025)
+_PAPER_HALF_EXTENTS_M: Final[tuple[float, float]] = (0.15, 0.10)
 _REST_HEIGHT_M: Final[float] = 0.05
 
 

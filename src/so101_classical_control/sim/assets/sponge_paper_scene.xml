@@ -23,14 +23,14 @@
     <light pos="0.2 0 1.5" dir="0 0 -1" directional="true"/>
 
     <!-- Desk-fixed overview camera (`top_cam`), eye-to-hand.
-      Aligned to the real layout39 Logitech C920 overhead view (640x480, 4:3 center-crop
-      of the C920's 78-degree diagonal 16:9 FOV, giving fovy = 43.3 degrees).
-      Pose fitted against real layout39 top_cam frames and cross-checked against the
-      2026-11-29 physical layout stills (see docs/real2sim.md). -->
-    <camera name="top_cam" mode="fixed" pos="0.348 -0.085 0.628"
-      xyaxes="0.964568 -0.208547 -0.161604 0.220574 0.973508 0.060246" fovy="43.3"/>
+      XY is held at the sourced layout39 clamp coordinate (0.16, -0.665) m in
+      layout39_conditions.json (sot_id: 2026-10-26). Height z and tilt (xyaxes) are
+      fitted to the real layout39 top_cam frames at fovy = 43.3 deg (Logitech C920
+      640x480 4:3 center-crop of 78 deg diagonal 16:9 FOV); see docs/real2sim.md. -->
+    <camera name="top_cam" mode="fixed" pos="0.16 -0.665 0.555"
+      xyaxes="0.995573 0.065717 0.067196 -0.093450 0.768565 0.632910" fovy="43.3"/>
 
-    <!-- Desk. Measured 140 cm (Y) x 70 cm (X) table; top surface at z = 0, the height of
+    <!-- Desk. Sourced 140 cm (Y) x 70 cm (X) table; top surface at z = 0, the height of
       the robot base. -->
     <body name="desk" pos="0.304 0.035 -0.02">
       <geom name="desk" type="box" size="0.35 0.70 0.02" material="desk_material"
@@ -44,17 +44,19 @@
       site is static, since the desk is static. group = 3 matches the other frame sites. -->
     <site name="desk_marker" pos="0.30 0 0" quat="1 0 0 0" group="3"/>
 
-    <!-- Sponge resting on the desk (2026-11-29 measured 6.5 x 10.5 x 3.0 cm, portrait). -->
-    <body name="sponge" pos="0.427 -0.085 0.015">
+    <!-- Sponge resting on the desk (sourced layout39 6.0 x 11.0 x 3.0 cm, portrait,
+      at sim_frame_xy_m (0.44, -0.125)). -->
+    <body name="sponge" pos="0.44 -0.125 0.015">
       <freejoint name="sponge_free"/>
-      <geom name="sponge" type="box" size="0.0525 0.0325 0.015" material="sponge_material"
+      <geom name="sponge" type="box" size="0.055 0.03 0.015" material="sponge_material"
         mass="0.02" friction="1 0.02 0.001"/>
     </body>
 
-    <!-- Paper on the desk (2026-11-29 measured 20.5 x 30.0 cm, portrait). Intentionally
-      fixed (no freejoint, no mass) as the placement target, unlike the sponge. -->
-    <body name="paper" pos="0.393 0.122 0.001">
-      <geom name="paper" type="box" size="0.15 0.1025 0.001" material="paper_material"
+    <!-- Paper on the desk (sourced layout39 20.0 x 30.0 cm, portrait, at
+      sim_frame_xy_m (0.27, 0.025)). Intentionally fixed (no freejoint, no mass) as
+      the placement target, unlike the sponge. -->
+    <body name="paper" pos="0.27 0.025 0.001">
+      <geom name="paper" type="box" size="0.15 0.10 0.001" material="paper_material"
         friction="1 0.01 0.0005"/>
     </body>
   </worldbody>

@@ -11,7 +11,7 @@ import numpy as np
 
 from ..backend import JOINT_NAMES
 from ..eval.preflight import SOFT_LIMIT_INSET_RAD
-from ..goals import GRASP_PINCH_OFFSET
+from ..goals import GRASP_PINCH_OFFSET, GRIPPER_CLOSED_RAD, GRIPPER_OPEN_RAD
 from ..kinematics import ARM_JOINT_NAMES, forward_kinematics, space_jacobian
 
 __all__ = [
@@ -25,15 +25,16 @@ _APPROACH_TILT_MIN_RAD: Final[float] = math.radians(15.0)
 _APPROACH_TILT_MAX_RAD: Final[float] = math.radians(65.0)
 _APPROACH_TILT_R_MIN_M: Final[float] = 0.28
 _APPROACH_TILT_R_MAX_M: Final[float] = 0.45
+# Extended-reach grasp constants (保留: tuned in MuJoCo for r = 0.457 m; pending
+# real-robot verification in Issue #42): negative wrist_roll keeps camera_mount
+# above the gripper clear of the desk, and +0.035 m Y straddles the 6.0 cm sponge.
 _WRIST_ROLL_ALIGN_RAD: Final[float] = -1.57
 _FIXED_JAW_Y_OFFSET_M: Final[float] = 0.035
-_GRASP_Z_OFFSET_M: Final[float] = -0.005
-_PLACE_Y_OFFSET_M: Final[float] = 0.020
+_GRASP_Z_OFFSET_M: Final[float] = 0.002
+_PLACE_Y_OFFSET_M: Final[float] = -0.020
 _PLACE_Z_OFFSET_M: Final[float] = 0.030
 _PREGRASP_CLEARANCE_M: Final[float] = 0.060
 _LIFT_CLEARANCE_M: Final[float] = 0.080
-_GRIPPER_OPEN_RAD: Final[float] = 1.65
-_GRIPPER_CLOSED_RAD: Final[float] = 0.0
 
 
 @dataclass(frozen=True)
@@ -166,6 +167,7 @@ def plan_pick_and_place_trajectory(
     joint_limits: Mapping[str, tuple[float, float]],
     *,
     dt_s: float = 0.02,
+    jaw_y_offset_m: float = _FIXED_JAW_Y_OFFSET_M,
 ) -> JointTrajectory:
     """Plan a full cubic-blended pick-and-place trajectory in joint space.
 
@@ -179,7 +181,7 @@ def plan_pick_and_place_trajectory(
     sponge_pos = np.asarray(sponge_pose[:3, 3], dtype=np.float64)
     paper_pos = np.asarray(paper_pose[:3, 3], dtype=np.float64)
 
-    grasp_tgt = sponge_pos + np.array([0.0, _FIXED_JAW_Y_OFFSET_M, _GRASP_Z_OFFSET_M])
+    grasp_tgt = sponge_pos + np.array([0.0, jaw_y_offset_m, _GRASP_Z_OFFSET_M])
     pregrasp_tgt = grasp_tgt + np.array([0.0, 0.0, _PREGRASP_CLEARANCE_M])
     lift_tgt = grasp_tgt + np.array([0.0, 0.0, _LIFT_CLEARANCE_M])
 
@@ -216,15 +218,15 @@ def plan_pick_and_place_trajectory(
     def _full(arm: np.ndarray, gripper: float) -> np.ndarray:
         return np.append(arm, gripper)
 
-    waypoints.append(("open", _full(q_cur[:5], _GRIPPER_OPEN_RAD), 0.8))
-    waypoints.append(("pregrasp", _full(q_pregrasp, _GRIPPER_OPEN_RAD), 0.8))
-    waypoints.append(("grasp", _full(q_grasp, _GRIPPER_OPEN_RAD), 0.6))
-    waypoints.append(("close", _full(q_grasp, _GRIPPER_CLOSED_RAD), 0.8))
-    waypoints.append(("lift", _full(q_lift, _GRIPPER_CLOSED_RAD), 0.6))
-    waypoints.append(("preplace", _full(q_preplace, _GRIPPER_CLOSED_RAD), 1.0))
-    waypoints.append(("place", _full(q_place, _GRIPPER_CLOSED_RAD), 0.6))
-    waypoints.append(("release", _full(q_place, _GRIPPER_OPEN_RAD), 0.8))
-    waypoints.append(("retreat", _full(q_preplace, _GRIPPER_OPEN_RAD), 0.5))
+    waypoints.append(("open", _full(q_cur[:5], GRIPPER_OPEN_RAD), 0.8))
+    waypoints.append(("pregrasp", _full(q_pregrasp, GRIPPER_OPEN_RAD), 0.8))
+    waypoints.append(("grasp", _full(q_grasp, GRIPPER_OPEN_RAD), 0.6))
+    waypoints.append(("close", _full(q_grasp, GRIPPER_CLOSED_RAD), 0.8))
+    waypoints.append(("lift", _full(q_lift, GRIPPER_CLOSED_RAD), 0.6))
+    waypoints.append(("preplace", _full(q_preplace, GRIPPER_CLOSED_RAD), 1.0))
+    waypoints.append(("place", _full(q_place, GRIPPER_CLOSED_RAD), 0.6))
+    waypoints.append(("release", _full(q_place, GRIPPER_OPEN_RAD), 0.8))
+    waypoints.append(("retreat", _full(q_preplace, GRIPPER_OPEN_RAD), 0.5))
 
     rows: list[np.ndarray] = [q_init_full[None, :]]
     phases: list[str] = ["start"]
