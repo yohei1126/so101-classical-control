@@ -18,7 +18,7 @@ from ..eval.conditions import DEFAULT_CONDITIONS_PATH, load_conditions, lookup
 from ..eval.run_log import Unavailable, build_record, write_record
 from ..planning import plan_pick_and_place_trajectory
 from ..sim.scene import scene_xml_path
-from .backend import DEFAULT_CALIBRATION_PATH, DEFAULT_PORT, RealBackend
+from .backend import DEFAULT_CALIBRATION_PATH, DEFAULT_PORT, RealBackend, radians_to_lerobot
 from .joint_map import validate_joint_map, validate_joint_map_for_hardware
 
 __all__ = [
@@ -271,6 +271,8 @@ def run_home_only_on_real_backend(
     backend.move_to_home(duration_s=duration_s, hz=resolved_hz)
     backend.step(settle_s)
     completion_time_s = backend.time_s - start_time
+    commanded_home_lerobot = radians_to_lerobot(backend.home_pose())
+    readback_lerobot = radians_to_lerobot(backend.read_joint_positions())
 
     stats = backend.safety_stats
     cal_path = backend.calibration_path
@@ -294,6 +296,8 @@ def run_home_only_on_real_backend(
         "joint_limit_clamps": stats.joint_limit_clamps,
         "delta_limit_trips": stats.delta_limit_trips,
         "max_observed_step_delta_rad": stats.max_observed_step_delta_rad,
+        "commanded_home_lerobot": commanded_home_lerobot,
+        "readback_lerobot": readback_lerobot,
     }
     if video_basename is not None:
         extra["video_basename"] = video_basename
@@ -509,6 +513,11 @@ def real_run_main(argv: Sequence[str] | None = None) -> int:
     print(f"max_observed_step_delta_rad: {stats.max_observed_step_delta_rad:.6f}")
     print(f"joint_limit_clamps: {stats.joint_limit_clamps}")
     print(f"delta_limit_trips: {stats.delta_limit_trips}")
+    print(
+        "commanded_home_lerobot: "
+        f"{json.dumps(record['metrics']['extra']['commanded_home_lerobot'])}"
+    )
+    print(f"readback_lerobot: {json.dumps(record['metrics']['extra']['readback_lerobot'])}")
     if record_path is not None:
         print(f"run_record: {record_path}")
     if commands_path is not None:
