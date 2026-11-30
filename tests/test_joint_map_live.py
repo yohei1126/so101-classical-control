@@ -8,14 +8,18 @@ are exercised.
 from __future__ import annotations
 
 import importlib.util
+import json
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from so101_classical_control.backend import JOINT_NAMES
+from so101_classical_control.real.joint_map import validate_joint_map
 
 SCRIPT_PATH = Path(__file__).resolve().parent.parent / "scripts" / "joint_map_live.py"
+FIXTURES_DIR = Path(__file__).resolve().parent / "fixtures"
+OOT_JOINT_MAP_FIXTURE = FIXTURES_DIR / "real_joint_map_out_of_tolerance.json"
 
 
 def _load_script() -> Any:
@@ -126,3 +130,65 @@ def test_handler_sampling_never_sends_actions(monkeypatch: pytest.MonkeyPatch) -
     assert set(reading) == {f"{j}.pos" for j in JOINT_NAMES}
     assert fake.sent_actions == []
     assert fake.bus.torque_enabled is False
+
+
+def _out_of_tolerance_samples() -> dict[str, Any]:
+    poses = json.loads(OOT_JOINT_MAP_FIXTURE.read_text(encoding="utf-8"))["poses_used"]
+    return {p["name"]: p for p in poses}
+
+
+def test_fit_helper_persists_out_of_tolerance_map(tmp_path: Path) -> None:
+    samples = _out_of_tolerance_samples()
+
+    jmap, out_path = joint_map_live.fit_and_persist_joint_map(
+        samples,
+        out_dir=tmp_path,
+        robot_id="follower",
+        calibration_path=None,
+    )
+
+    assert out_path.is_file()
+    assert jmap["residuals"]["within_tolerance"] is False
+    # The write path does not gate on tolerance: the file is on disk.
+    written = json.loads(out_path.read_text(encoding="utf-8"))
+    assert written["residuals"]["within_tolerance"] is False
+
+    msg = joint_map_live.format_fit_message(jmap, out_path)
+    assert "PASS" not in msg
+    assert "within_tolerance=False" in msg
+    assert "max_abs_residual_rad=" in msg
+
+    # The strict plan gate still refuses the persisted out-of-tolerance map.
+    with pytest.raises(ValueError, match="exceeds tolerance"):
+        validate_joint_map(written)
+
+
+def test_parse_pose_index_accepts_only_valid_integer_in_range() -> None:
+    assert joint_map_live._parse_pose_index("0") == 0
+    assert joint_map_live._parse_pose_index("6") == 6
+
+    for bad in (None, "", "abc", "1.5", "-1", "7", "100"):
+        with pytest.raises(ValueError):
+            joint_map_live._parse_pose_index(bad)
+
+
+def test_invalid_pose_index_raises_without_index_error() -> None:
+    # A clear ValueError (turned into 4xx by the handler) rather than IndexError.
+    with pytest.raises(ValueError, match="out of range"):
+        joint_map_live._parse_pose_index("7")
+    with pytest.raises(ValueError, match="must be an integer"):
+        joint_map_live._parse_pose_index("nope")
+
+
+def test_sample_backup_roundtrips_through_restore_loader(tmp_path: Path) -> None:
+    samples = _out_of_tolerance_samples()
+    backup = joint_map_live.write_sampled_poses_backup(samples, tmp_path)
+
+    assert backup == joint_map_live.sampled_poses_backup_path(tmp_path)
+    assert backup.name == joint_map_live.SAMPLED_POSES_FILENAME
+    assert backup.is_file()
+
+    restored = joint_map_live.load_sampled_poses(backup)
+    assert restored == samples
+    expected = {p.name for p in joint_map_live.DEFAULT_REFERENCE_POSES if p.name in samples}
+    assert set(restored) == expected

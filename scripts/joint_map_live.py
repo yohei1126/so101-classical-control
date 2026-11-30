@@ -34,7 +34,6 @@ from so101_classical_control.real.joint_map import (
     build_lerobot_reader,
     default_joint_map_output_path,
     fit_joint_map,
-    validate_joint_map,
     write_joint_map,
 )
 from so101_classical_control.sim.scene import scene_xml_path
@@ -313,6 +312,83 @@ loadState();
 """
 
 
+SAMPLED_POSES_FILENAME = "sampled_poses.json"
+
+
+def _parse_pose_index(raw: str | None) -> int:
+    """Return a valid ``DEFAULT_REFERENCE_POSES`` index or raise ``ValueError``."""
+    if raw is None or raw == "":
+        raise ValueError("missing 'idx' query parameter")
+    try:
+        idx = int(raw)
+    except (TypeError, ValueError):
+        raise ValueError(f"idx must be an integer, got {raw!r}") from None
+    if not 0 <= idx < len(DEFAULT_REFERENCE_POSES):
+        raise ValueError(
+            f"idx {idx} out of range; expected 0..{len(DEFAULT_REFERENCE_POSES) - 1}"
+        )
+    return idx
+
+
+def sampled_poses_backup_path(out_dir: str | Path) -> Path:
+    """Return the progressive ``sampled_poses.json`` backup path under ``out_dir``."""
+    return Path(out_dir) / SAMPLED_POSES_FILENAME
+
+
+def write_sampled_poses_backup(sampled_poses: dict[str, Any], out_dir: str | Path) -> Path:
+    """Persist the sampled-poses dict so ``--restore`` can reload it after a crash."""
+    dest = sampled_poses_backup_path(out_dir)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_text(json.dumps(sampled_poses, indent=2) + "\n", encoding="utf-8")
+    return dest
+
+
+def load_sampled_poses(path: str | Path) -> dict[str, Any]:
+    """Load a sampled-poses JSON payload written by :func:`write_sampled_poses_backup`."""
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError("sampled-poses JSON must be an object keyed by pose name")
+    return data
+
+
+def fit_and_persist_joint_map(
+    sampled_poses: dict[str, Any],
+    *,
+    out_dir: str | Path,
+    robot_id: str,
+    calibration_path: str | Path | None,
+) -> tuple[dict[str, Any], Path]:
+    """Fit and persist a joint map even when residuals are out of tolerance.
+
+    ``write_joint_map`` persists out-of-tolerance maps via structure-only
+    validation; the strict plan gate (:func:`validate_joint_map`) still refuses
+    them on live hardware.
+    """
+    ordered = [
+        sampled_poses[p.name] for p in DEFAULT_REFERENCE_POSES if p.name in sampled_poses
+    ]
+    jmap = fit_joint_map(ordered, robot_id=robot_id, calibration_path=calibration_path)
+    out_path = default_joint_map_output_path(out_dir, robot_id=robot_id)
+    write_joint_map(jmap, out_path)
+    return jmap, out_path
+
+
+def format_fit_message(jmap: dict[str, Any], out_path: Path) -> str:
+    """Build the UI message, never labelling an out-of-tolerance write as PASS."""
+    res = jmap["residuals"]
+    within_tolerance = bool(res["within_tolerance"])
+    if within_tolerance:
+        header = f"PASS: saved {out_path}"
+    else:
+        header = f"OUT OF TOLERANCE: saved {out_path} (not usable for live --mode plan)"
+    return (
+        f"{header}\n"
+        f"max_abs_residual_rad={res['max_abs_residual_rad']:.4f} "
+        f"({math.degrees(res['max_abs_residual_rad']):.2f} deg)\n"
+        f"within_tolerance={within_tolerance}"
+    )
+
+
 def _raise_keyboard_interrupt(signum: int, frame: object) -> None:
     raise KeyboardInterrupt
 
@@ -326,7 +402,15 @@ def main() -> int:
     ap.add_argument("--http-port", type=int, default=8766)
     ap.add_argument("--out", type=Path, default=DEFAULT_JOINT_MAP_DIR)
     ap.add_argument("--stills-dir", type=Path, default=Path("results/real_joint_map/stills"))
-    ap.add_argument("--restore", type=Path, default=None)
+    ap.add_argument(
+        "--restore",
+        type=Path,
+        default=None,
+        help=(
+            "Reload sampled poses from a progressive backup JSON written by a previous "
+            "session (e.g. <--out>/sampled_poses.json) after a crash."
+        ),
+    )
     args = ap.parse_args()
 
     ref_jpegs = render_reference_jpegs()
@@ -339,7 +423,7 @@ def main() -> int:
         previous_sigterm = signal.signal(signal.SIGTERM, _raise_keyboard_interrupt)
         poller = _RobotPoller(args.port, args.robot_id, args.calibration)
         sampled_poses: dict[str, dict[str, Any]] = (
-            json.loads(args.restore.read_text(encoding="utf-8"))
+            load_sampled_poses(args.restore)
             if args.restore is not None and args.restore.is_file()
             else {}
         )
@@ -403,7 +487,13 @@ def main() -> int:
 
             def do_POST(self) -> None:
                 if self.path.startswith("/sample"):
-                    idx = int(self.path.split("idx=")[-1])
+                    raw_idx = self.path.split("idx=", 1)[1] if "idx=" in self.path else None
+                    try:
+                        idx = _parse_pose_index(raw_idx)
+                    except ValueError as exc:
+                        body = json.dumps({"ok": False, "message": str(exc)}).encode()
+                        self._send(400, "application/json", body)
+                        return
                     spec = DEFAULT_REFERENCE_POSES[idx]
                     reading = poller.sample_mean(samples=5)
                     sampled_poses[spec.name] = {
@@ -413,36 +503,30 @@ def main() -> int:
                         "lerobot_reading": reading,
                         "num_samples": 5,
                     }
+                    backup_path = write_sampled_poses_backup(sampled_poses, args.out)
                     args.stills_dir.mkdir(parents=True, exist_ok=True)
                     still_path = args.stills_dir / f"{idx+1}_{spec.name}.jpg"
                     with cam.lock:
                         jpg = cam.raw_jpeg
                     if jpg is not None:
                         still_path.write_bytes(jpg)
-                    msg = f"Sampled [{idx+1}/7] {spec.name} & saved {still_path}"
+                    msg = (
+                        f"Sampled [{idx+1}/7] {spec.name} & saved {still_path}\n"
+                        f"samples backup: {backup_path}"
+                    )
                     body = json.dumps({"ok": True, "message": msg}).encode()
                     self._send(200, "application/json", body)
                 elif self.path == "/fit":
-                    ordered = [
-                        sampled_poses[p.name]
-                        for p in DEFAULT_REFERENCE_POSES
-                        if p.name in sampled_poses
-                    ]
                     try:
-                        jmap = fit_joint_map(
-                            ordered, robot_id=args.robot_id, calibration_path=args.calibration
+                        jmap, out_path = fit_and_persist_joint_map(
+                            sampled_poses,
+                            out_dir=args.out,
+                            robot_id=args.robot_id,
+                            calibration_path=args.calibration,
                         )
-                        validate_joint_map(jmap)
-                        out_path = default_joint_map_output_path(args.out, robot_id=args.robot_id)
-                        write_joint_map(jmap, out_path)
-                        res = jmap["residuals"]
-                        msg = (
-                            f"PASS! Saved {out_path}\n"
-                            f"max_abs_residual_rad={res['max_abs_residual_rad']:.4f} "
-                            f"({math.degrees(res['max_abs_residual_rad']):.2f} deg)\n"
-                            f"within_tolerance={res['within_tolerance']}"
-                        )
-                        body = json.dumps({"ok": True, "message": msg}).encode()
+                        body = json.dumps(
+                            {"ok": True, "message": format_fit_message(jmap, out_path)}
+                        ).encode()
                         self._send(200, "application/json", body)
                     except Exception as exc:
                         self._send(
