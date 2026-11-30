@@ -21,15 +21,18 @@ __all__ = [
     "solve_approach_ik",
 ]
 
-_APPROACH_TILT_RAD: Final[float] = math.radians(15.0)
-_WRIST_ROLL_ALIGN_RAD: Final[float] = 1.57
-_FIXED_JAW_Y_OFFSET_M: Final[float] = -0.028
-_GRASP_Z_OFFSET_M: Final[float] = 0.002
-_PLACE_Y_OFFSET_M: Final[float] = -0.020
+_APPROACH_TILT_MIN_RAD: Final[float] = math.radians(15.0)
+_APPROACH_TILT_MAX_RAD: Final[float] = math.radians(65.0)
+_APPROACH_TILT_R_MIN_M: Final[float] = 0.28
+_APPROACH_TILT_R_MAX_M: Final[float] = 0.45
+_WRIST_ROLL_ALIGN_RAD: Final[float] = -1.57
+_FIXED_JAW_Y_OFFSET_M: Final[float] = 0.035
+_GRASP_Z_OFFSET_M: Final[float] = -0.005
+_PLACE_Y_OFFSET_M: Final[float] = 0.020
 _PLACE_Z_OFFSET_M: Final[float] = 0.030
 _PREGRASP_CLEARANCE_M: Final[float] = 0.060
 _LIFT_CLEARANCE_M: Final[float] = 0.080
-_GRIPPER_OPEN_RAD: Final[float] = 1.4
+_GRIPPER_OPEN_RAD: Final[float] = 1.65
 _GRIPPER_CLOSED_RAD: Final[float] = 0.0
 
 
@@ -61,9 +64,23 @@ class JointTrajectory:
 
 
 def _tilted_radial_approach(
-    position: np.ndarray, tilt_rad: float = _APPROACH_TILT_RAD
+    position: np.ndarray, tilt_rad: float | None = None
 ) -> np.ndarray:
-    """Return a downward unit approach vector tilted slightly radially from ``-Z``."""
+    """Return a downward unit approach vector tilted radially from ``-Z``.
+
+    When ``tilt_rad`` is ``None``, scales smoothly from 15 deg near the base
+    (``r <= 0.28 m``) up to 65 deg at extended reach (``r >= 0.45 m``) so the
+    5-DoF arm stays within its kinematic envelope across the ``layout39`` desk.
+    """
+    radius = math.hypot(float(position[0]), float(position[1]))
+    if tilt_rad is None:
+        frac = (radius - _APPROACH_TILT_R_MIN_M) / (
+            _APPROACH_TILT_R_MAX_M - _APPROACH_TILT_R_MIN_M
+        )
+        frac = min(max(frac, 0.0), 1.0)
+        tilt_rad = _APPROACH_TILT_MIN_RAD + frac * (
+            _APPROACH_TILT_MAX_RAD - _APPROACH_TILT_MIN_RAD
+        )
     yaw = math.atan2(float(position[1]), float(position[0]))
     return np.array(
         [
