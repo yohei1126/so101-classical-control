@@ -325,8 +325,26 @@ def test_live_plan_is_refused_and_home_only_uses_30hz_default(tmp_path: Path) ->
 
     assert DEFAULT_CONTROL_HZ == pytest.approx(30.0)
     assert record["control_hz"] == pytest.approx(30.0)
-    assert record["metrics"]["extra"]["mode"] == "home_only"
+    extra = record["metrics"]["extra"]
+    assert extra["mode"] == "home_only"
     assert record["metrics"]["logged_steps"] == 6
+    assert extra["commanded_home_lerobot"]["shoulder_pan.pos"] == pytest.approx(-4.0, abs=1e-6)
+    assert extra["readback_lerobot"]["shoulder_pan.pos"] == pytest.approx(0.0, abs=1e-6)
+
+    fake_live = FakeSO101Robot()
+    fake_live.state["shoulder_pan.pos"] = 0.0
+    with RealBackend(
+        dry_run=False,
+        calibration_path=cal_file,
+        robot=fake_live,
+        max_step_delta_rad=10.0,
+    ) as live_backend:
+        live_record, _, _ = run_home_only_on_real_backend(
+            live_backend, duration_s=0.05, settle_s=0.0
+        )
+    assert live_record["metrics"]["extra"]["readback_lerobot"]["shoulder_pan.pos"] == pytest.approx(
+        -4.0, abs=1e-6
+    )
     assert record_path is not None and record_path.is_file()
     assert commands_path is not None and commands_path.is_file()
 
