@@ -204,28 +204,20 @@ def test_sim_backend_camera_fails_after_close() -> None:
         backend.get_camera_image("wrist_cam")
 
 
-def test_real_backend_interface_methods_are_unimplemented() -> None:
-    backend = RealBackend()
+def test_real_backend_unimplemented_perception_methods() -> None:
+    backend = RealBackend(dry_run=True)
 
     assert isinstance(backend, RobotBackend)
-    with pytest.raises(NotImplementedError):
-        backend.read_joint_positions()
-    with pytest.raises(NotImplementedError):
-        backend.command_joint_targets(REACHABLE_TARGETS)
     with pytest.raises(NotImplementedError):
         backend.get_camera_image("wrist_cam")
     with pytest.raises(NotImplementedError):
         backend.get_camera_pose("wrist_cam")
     with pytest.raises(NotImplementedError):
         backend.get_site_pose("gripperframe")
-    with pytest.raises(NotImplementedError):
-        backend.step(0.1)
-    with pytest.raises(NotImplementedError):
-        _ = backend.time_s
 
 
 def test_real_backend_close_and_context_manager_succeed() -> None:
-    with RealBackend() as backend:
+    with RealBackend(dry_run=True) as backend:
         assert isinstance(backend, RobotBackend)
 
-    RealBackend().close()
+    RealBackend(dry_run=True).close()
