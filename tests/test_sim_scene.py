@@ -3,6 +3,7 @@
 import mujoco
 import numpy as np
 
+from so101_classical_control.eval.conditions import load_conditions, lookup
 from so101_classical_control.sim.scene import scene_xml_path
 
 ROBOT_BODIES = ("base", "gripper")
@@ -77,3 +78,51 @@ def test_scene_renders_headless() -> None:
     assert frame.dtype == np.uint8
     assert frame.size > 0
     assert np.unique(frame).size > 1
+
+
+def test_scene_matches_sourced_layout39_conditions() -> None:
+    """Scene body XY, geom sizes, and top_cam XY must match layout39_conditions.json."""
+    model = _load_scene()
+    conditions = load_conditions()
+    placement = lookup(conditions, "layout_geometry.real_sponge_paper_placement")
+    sim_xy = placement["sim_frame_xy_m"]
+    sim_success = lookup(conditions, "goal.sim_success")
+
+    sponge_body = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "sponge")
+    paper_body = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "paper")
+    sponge_geom = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, "sponge")
+    paper_geom = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, "paper")
+    desk_geom = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, "desk")
+    top_cam = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_CAMERA, "top_cam")
+
+    np.testing.assert_allclose(model.body_pos[sponge_body][:2], sim_xy["sponge"], atol=1e-9)
+    np.testing.assert_allclose(model.body_pos[paper_body][:2], sim_xy["paper"], atol=1e-9)
+    np.testing.assert_allclose(model.cam_pos[top_cam][:2], sim_xy["top_camera"], atol=1e-9)
+
+    assert placement["sot_id"] == "2026-11-29"
+
+    # Portrait orientation in robot frame: depth along X, width along Y.
+    expected_sponge_half = [
+        0.5 * placement["sponge"]["depth_cm"] / 100.0,
+        0.5 * placement["sponge"]["width_cm"] / 100.0,
+    ]
+    expected_sponge_z = 0.5 * placement["sponge"]["height_cm"] / 100.0
+    expected_paper_half = [
+        0.5 * placement["paper"]["depth_cm"] / 100.0,
+        0.5 * placement["paper"]["width_cm"] / 100.0,
+    ]
+    expected_desk_half = [
+        0.5 * placement["table_depth_cm"] / 100.0,
+        0.5 * placement["table_width_cm"] / 100.0,
+    ]
+
+    np.testing.assert_allclose(model.geom_size[sponge_geom][:2], expected_sponge_half, atol=1e-9)
+    np.testing.assert_allclose(model.geom_size[sponge_geom][2], expected_sponge_z, atol=1e-9)
+    np.testing.assert_allclose(model.geom_size[paper_geom][:2], expected_paper_half, atol=1e-9)
+    np.testing.assert_allclose(model.geom_size[desk_geom][:2], expected_desk_half, atol=1e-9)
+    np.testing.assert_allclose(
+        sim_success["sponge_half_extents_m"], expected_sponge_half, atol=1e-9
+    )
+    np.testing.assert_allclose(
+        sim_success["paper_half_extents_m"], expected_paper_half, atol=1e-9
+    )
