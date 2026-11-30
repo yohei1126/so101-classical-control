@@ -305,6 +305,15 @@ class RealBackend(RobotBackend):
                 "refusing RealBackend mode='plan' on live hardware without a validated "
                 "joint_map_path (Issue #42)"
             )
+        if self._mode == "plan" and not self._dry_run:
+            # A live plan map must be bound to this robot id and calibration file.
+            from .joint_map import validate_joint_map_for_hardware
+
+            validate_joint_map_for_hardware(
+                self._joint_map_path,
+                robot_id=self._robot_id,
+                calibration_path=self._calibration_path,
+            )
         self._max_step_delta_rad = float(max_step_delta_rad)
         self._joint_limits = (
             dict(joint_limits) if joint_limits is not None else dict(REAL_JOINT_LIMITS_RAD)
@@ -317,7 +326,15 @@ class RealBackend(RobotBackend):
         self._closed = False
         self._time_s = 0.0
         self._start_monotonic: float | None = None
-        self._home_pose = self._clamp_mapping(real_home_pose_rad(self._conditions_path))
+        if self._joint_map is not None:
+            from .joint_map import lerobot_to_mjcf
+
+            recorded_home = lookup(
+                load_conditions(self._conditions_path), "initial_pose.real_commanded_home.values"
+            )
+            self._home_pose = self._clamp_mapping(lerobot_to_mjcf(recorded_home, self._joint_map))
+        else:
+            self._home_pose = self._clamp_mapping(real_home_pose_rad(self._conditions_path))
         self._dry_state: dict[str, float] = dict(self._home_pose)
         self._last_commanded: dict[str, float] | None = None
 
@@ -337,6 +354,10 @@ class RealBackend(RobotBackend):
     @property
     def joint_map_path(self) -> Path | None:
         return self._joint_map_path
+
+    @property
+    def robot_id(self) -> str:
+        return self._robot_id
 
     @property
     def joint_map(self) -> dict[str, Any] | None:

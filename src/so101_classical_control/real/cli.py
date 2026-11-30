@@ -19,7 +19,7 @@ from ..eval.run_log import Unavailable, build_record, write_record
 from ..planning import plan_pick_and_place_trajectory
 from ..sim.scene import scene_xml_path
 from .backend import DEFAULT_CALIBRATION_PATH, DEFAULT_PORT, RealBackend
-from .joint_map import load_and_validate_joint_map, validate_joint_map
+from .joint_map import validate_joint_map, validate_joint_map_for_hardware
 
 __all__ = [
     "default_real_dt_s",
@@ -82,7 +82,8 @@ def run_layout39_on_real_backend(
 
     Live hardware execution of the MJCF pick-and-place plan is refused unless
     ``backend`` is configured with ``mode="plan"`` and a validated joint map
-    whose residuals are within :data:`MAX_JOINT_MAP_RESIDUAL_RAD`.
+    whose residuals are within :data:`MAX_JOINT_MAP_RESIDUAL_RAD` and whose
+    ``robot_id`` / ``calibration_sha256`` match the active calibration.
     """
     if not backend.dry_run:
         if backend.mode != "plan" or backend.joint_map is None:
@@ -92,6 +93,12 @@ def run_layout39_on_real_backend(
                 "pass mode='plan' with a validated joint_map_path"
             )
         validate_joint_map(backend.joint_map)
+        if backend.joint_map_path is not None:
+            validate_joint_map_for_hardware(
+                backend.joint_map_path,
+                robot_id=backend.robot_id,
+                calibration_path=backend.calibration_path,
+            )
     resolved_dt_s = float(dt_s) if dt_s is not None else default_real_dt_s(conditions_path)
     backend.connect()
     if move_home_first:
@@ -328,13 +335,12 @@ def run_home_only_on_real_backend(
 
 
 def real_run_main(argv: Sequence[str] | None = None) -> int:
-    """CLI entry point for ``so101-real-run`` (home-only; requires ``--i-am-at-the-robot``)."""
+    """CLI entry point for ``so101-real-run`` (requires ``--i-am-at-the-robot``)."""
     parser = argparse.ArgumentParser(
         prog="so101-real-run",
         description=(
-            "Move the physical SO-101 to the sourced home pose at low speed. "
-            "The MJCF pick-and-place plan path is disabled (保留) until "
-            "frame correspondence is measured."
+            "Move the physical SO-101 to the sourced home pose at low speed, or run the "
+            "MJCF pick-and-place plan with --mode plan and a validated --joint-map."
         ),
     )
     parser.add_argument(
@@ -431,7 +437,11 @@ def real_run_main(argv: Sequence[str] | None = None) -> int:
             )
             return 2
         try:
-            load_and_validate_joint_map(args.joint_map)
+            validate_joint_map_for_hardware(
+                args.joint_map,
+                robot_id=args.robot_id,
+                calibration_path=args.calibration,
+            )
         except ValueError as error:
             print(
                 f"error: refusing --mode plan: invalid joint map ({error})",

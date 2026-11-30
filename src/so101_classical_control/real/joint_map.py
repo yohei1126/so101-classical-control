@@ -9,6 +9,7 @@ poses.
 from __future__ import annotations
 
 import json
+import logging
 import math
 import sys
 from collections.abc import Callable, Mapping, Sequence
@@ -30,6 +31,8 @@ from .backend import (
     load_and_validate_calibration,
 )
 
+logger = logging.getLogger(__name__)
+
 __all__ = [
     "DEFAULT_JOINT_MAP_DIR",
     "DEFAULT_REFERENCE_POSES",
@@ -47,6 +50,7 @@ __all__ = [
     "load_and_validate_joint_map",
     "mjcf_to_lerobot",
     "validate_joint_map",
+    "validate_joint_map_for_hardware",
     "write_joint_map",
 ]
 
@@ -317,12 +321,8 @@ def evaluate_joint_map_residuals(
     return per_joint_max
 
 
-def validate_joint_map(
-    data: Any,
-    *,
-    tolerance_rad: float = MAX_JOINT_MAP_RESIDUAL_RAD,
-) -> dict[str, Any]:
-    """Validate schema, scale check, and per-joint residual tolerance of a joint-map dict."""
+def _validate_joint_map_structure(data: Any) -> dict[str, Any]:
+    """Validate schema, field types, and scale check of a joint-map dict (no tolerance gate)."""
     if not isinstance(data, Mapping):
         raise ValueError("joint map must be a JSON object")
     if data.get("schema_version") != JOINT_MAP_SCHEMA_VERSION:
@@ -379,12 +379,6 @@ def validate_joint_map(
                 f"max_rel_err={MAX_ARM_SCALE_REL_ERROR:.2f})"
             )
 
-        res = float(entry["max_abs_residual_rad"])
-        if res < 0 or res > tolerance_rad:
-            raise ValueError(
-                f"joint {name!r} residual {res:.4f} rad exceeds tolerance {tolerance_rad:.4f} rad"
-            )
-
         if name == "gripper":
             for grip_key in ("closed_reading", "open_reading"):
                 g_val = entry.get(grip_key)
@@ -398,21 +392,86 @@ def validate_joint_map(
     residuals = data["residuals"]
     if not isinstance(residuals, Mapping):
         raise ValueError("joint map 'residuals' must be an object")
-    overall_max = residuals.get("max_abs_residual_rad")
+    stored_overall = residuals.get("max_abs_residual_rad")
     if (
-        isinstance(overall_max, bool)
-        or not isinstance(overall_max, (int, float))
-        or not math.isfinite(overall_max)
-        or float(overall_max) > tolerance_rad
+        isinstance(stored_overall, bool)
+        or not isinstance(stored_overall, (int, float))
+        or not math.isfinite(stored_overall)
     ):
         raise ValueError(
-            f"joint map max_abs_residual_rad {overall_max!r} exceeds tolerance "
+            f"joint map max_abs_residual_rad {stored_overall!r} must be a finite number"
+        )
+    return dict(data)
+
+
+def validate_joint_map(
+    data: Any,
+    *,
+    tolerance_rad: float = MAX_JOINT_MAP_RESIDUAL_RAD,
+) -> dict[str, Any]:
+    """Validate schema, scale check, and per-joint residual tolerance of a joint-map dict.
+
+    Residuals are recomputed from ``poses_used`` with
+    :func:`evaluate_joint_map_residuals` and the per-joint / overall maxima emitted
+    here gate the result; the stored ``max_abs_residual_rad`` /
+    ``within_tolerance`` fields are not trusted on their own.
+    """
+    _validate_joint_map_structure(data)
+
+    # Recompute per-joint residuals from the recorded poses; do not trust stored fields.
+    recomputed = evaluate_joint_map_residuals(data, data["poses_used"])
+    for name in JOINT_NAMES:
+        res = float(recomputed[name])
+        if res < 0 or res > tolerance_rad:
+            raise ValueError(
+                f"joint {name!r} residual {res:.4f} rad exceeds tolerance "
+                f"{tolerance_rad:.4f} rad"
+            )
+    overall_max = max(float(res) for res in recomputed.values())
+    if overall_max > tolerance_rad:
+        raise ValueError(
+            f"joint map max_abs_residual_rad {overall_max:.4f} exceeds tolerance "
             f"{tolerance_rad:.4f} rad"
         )
-    if residuals.get("within_tolerance") is not True:
+    if data["residuals"].get("within_tolerance") is not True:
         raise ValueError("joint map 'residuals.within_tolerance' must be true")
 
     return dict(data)
+
+
+def validate_joint_map_for_hardware(
+    path: str | Path,
+    *,
+    robot_id: str,
+    calibration_path: str | Path,
+    tolerance_rad: float = MAX_JOINT_MAP_RESIDUAL_RAD,
+) -> dict[str, Any]:
+    """Validate a joint map for live ``--mode plan`` use against the active calibration.
+
+    Refuses maps whose ``robot_id`` or ``calibration_sha256`` do not match the
+    active ``robot_id`` / ``file_sha256(calibration_path)``. A ``calibration_sha256``
+    of ``null`` (e.g. a ``--dry-run`` map) is never usable on live hardware.
+    """
+    data = load_and_validate_joint_map(path, tolerance_rad=tolerance_rad)
+    cal_sha = file_sha256(calibration_path)
+    map_robot_id = data.get("robot_id")
+    map_cal_sha = data.get("calibration_sha256")
+    if map_robot_id != robot_id:
+        raise ValueError(
+            f"joint map robot_id {map_robot_id!r} does not match active robot_id "
+            f"{robot_id!r}"
+        )
+    if map_cal_sha is None:
+        raise ValueError(
+            "joint map calibration_sha256 is null (dry-run map); "
+            "a map without a calibration SHA cannot be used on live hardware"
+        )
+    if map_cal_sha != cal_sha:
+        raise ValueError(
+            f"joint map calibration_sha256 {map_cal_sha!r} does not match "
+            f"file_sha256({calibration_path}) {cal_sha!r}"
+        )
+    return data
 
 
 def load_and_validate_joint_map(
@@ -477,6 +536,19 @@ def _disable_torque_immediately(robot: LeRobotBusLike) -> None:
         robot.disable_torque()
 
 
+def _disable_torque_and_disconnect_on_failure(robot: LeRobotBusLike) -> None:
+    """Guardedly disable torque then disconnect, mirroring ``RealBackend`` failure cleanup."""
+    try:
+        _disable_torque_immediately(robot)
+    except Exception as error:
+        logger.warning("failed to disable motor torque after read-only session: %s", error)
+    if getattr(robot, "is_connected", False):
+        try:
+            robot.disconnect()
+        except Exception as error:
+            logger.warning("failed to disconnect robot after read-only session: %s", error)
+
+
 def build_lerobot_reader(
     *,
     port: str = DEFAULT_PORT,
@@ -536,12 +608,13 @@ def collect_pose_readings(
 
     Never calls ``send_action`` or enables torque.
     """
-    if not robot.is_connected:
-        robot.connect(calibrate=False)
-    # SO101Follower.connect(calibrate=False) calls configure(), which enables torque.
-    # Disable torque immediately before prompting the operator to move the arm.
-    _disable_torque_immediately(robot)
     try:
+        if not robot.is_connected:
+            # SO101Follower.connect(calibrate=False) calls configure(), which enables torque.
+            # Keep connect() inside try/finally so a failed connect still disables torque.
+            robot.connect(calibrate=False)
+        # Disable torque immediately before prompting the operator to move the arm.
+        _disable_torque_immediately(robot)
         if not robot.is_calibrated:
             raise RuntimeError("SO-101 arm is not calibrated; run lerobot-calibrate first")
         captured: list[dict[str, Any]] = []
@@ -569,9 +642,7 @@ def collect_pose_readings(
             )
         return captured
     finally:
-        _disable_torque_immediately(robot)
-        if robot.is_connected:
-            robot.disconnect()
+        _disable_torque_and_disconnect_on_failure(robot)
 
 
 def default_joint_map_output_path(
@@ -586,8 +657,12 @@ def default_joint_map_output_path(
 
 
 def write_joint_map(joint_map: Mapping[str, Any], out_path: str | Path) -> Path:
-    """Validate and write ``joint_map`` JSON to ``out_path``."""
-    validated = validate_joint_map(joint_map)
+    """Validate structure and write ``joint_map`` JSON to ``out_path``.
+
+    Out-of-tolerance maps are still persisted so a first measurement is not lost;
+    only the ``--mode plan`` gate (:func:`validate_joint_map`) refuses them.
+    """
+    validated = _validate_joint_map_structure(joint_map)
     dest = Path(out_path)
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.write_text(json.dumps(validated, indent=2) + "\n", encoding="utf-8")
@@ -637,7 +712,6 @@ def joint_map_main(argv: Sequence[str] | None = None) -> int:
         calibration_path=args.calibration,
     )
     out_path = args.out_file or default_joint_map_output_path(args.out, robot_id=args.robot_id)
-    validate_joint_map(joint_map)
     write_joint_map(joint_map, out_path)
 
     print(f"schema_version: {joint_map['schema_version']}")

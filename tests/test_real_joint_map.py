@@ -10,8 +10,9 @@ from typing import Any
 import pytest
 
 from so101_classical_control.backend import JOINT_NAMES
+from so101_classical_control.eval.conditions import load_conditions, lookup
 from so101_classical_control.real import RealBackend
-from so101_classical_control.real.backend import GRIPPER_RANGE_RAD
+from so101_classical_control.real.backend import GRIPPER_RANGE_RAD, real_home_pose_rad
 from so101_classical_control.real.cli import real_run_main, run_layout39_on_real_backend
 from so101_classical_control.real.joint_map import (
     DEFAULT_REFERENCE_POSES,
@@ -25,6 +26,8 @@ from so101_classical_control.real.joint_map import (
     load_and_validate_joint_map,
     mjcf_to_lerobot,
     validate_joint_map,
+    validate_joint_map_for_hardware,
+    write_joint_map,
 )
 
 FIXTURES_DIR = Path(__file__).parent / "fixtures"
@@ -68,6 +71,15 @@ class _FakeReaderRobot:
 
     def disconnect(self) -> None:
         self.is_connected = False
+
+
+class _FakeConnectRaisesRobot(_FakeReaderRobot):
+    """Enables torque in ``connect()`` (like SO101Follower) and then raises."""
+
+    def connect(self, calibrate: bool = True) -> None:
+        self.bus.torque_enabled = True
+        self.is_connected = True
+        raise OSError("bus timeout during configure()")
 
 
 def _write_fake_calibration(path: Path) -> Path:
@@ -171,6 +183,19 @@ def test_collect_pose_readings_disables_torque_and_never_sends_commands() -> Non
     assert fake.sent_actions == []
 
 
+def test_collect_pose_readings_disables_torque_when_connect_raises() -> None:
+    fake = _FakeConnectRaisesRobot([])
+
+    with pytest.raises(OSError, match="bus timeout"):
+        collect_pose_readings(fake, DEFAULT_REFERENCE_POSES, samples=1, prompt_fn=lambda _msg: "")
+
+    # connect() enabled torque, then raised; the finally path must disable it again.
+    assert fake.bus.disable_torque_calls >= 1
+    assert fake.bus.torque_enabled is False
+    assert fake.is_connected is False
+    assert fake.sent_actions == []
+
+
 def test_joint_map_cli_from_poses_and_dry_run(tmp_path: Path) -> None:
     cal_file = _write_fake_calibration(tmp_path / "follower.json")
     out_file = tmp_path / "jm_from_poses.json"
@@ -262,6 +287,115 @@ def test_plan_mode_refuses_missing_invalid_or_out_of_tolerance_map(
     assert "exceeds tolerance" in capsys.readouterr().err
 
 
+def test_plan_mode_refuses_map_not_bound_to_active_calibration(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    cal_file = _write_fake_calibration(tmp_path / "follower.json")
+    fake = _FakeReaderRobot(
+        [json.loads(SYNTHETIC_POSES_FIXTURE.read_text(encoding="utf-8"))[0]["lerobot_reading"]]
+    )
+    base = json.loads(VALID_JOINT_MAP_FIXTURE.read_text(encoding="utf-8"))
+
+    # Null SHA (as a --dry-run map would carry) is never usable on live hardware.
+    null_sha = json.loads(json.dumps(base))
+    null_sha["calibration_sha256"] = None
+    null_path = tmp_path / "null_sha.json"
+    null_path.write_text(json.dumps(null_sha), encoding="utf-8")
+    with pytest.raises(ValueError, match="calibration_sha256 is null"):
+        validate_joint_map_for_hardware(
+            null_path, robot_id="follower", calibration_path=cal_file
+        )
+    with pytest.raises(ValueError, match="calibration_sha256 is null"):
+        RealBackend(
+            dry_run=False,
+            mode="plan",
+            joint_map_path=null_path,
+            calibration_path=cal_file,
+            robot=fake,
+        )
+
+    # Different SHA.
+    wrong_sha = json.loads(json.dumps(base))
+    wrong_sha["calibration_sha256"] = "0" * 64
+    wrong_sha_path = tmp_path / "wrong_sha.json"
+    wrong_sha_path.write_text(json.dumps(wrong_sha), encoding="utf-8")
+    with pytest.raises(ValueError, match="does not match"):
+        validate_joint_map_for_hardware(
+            wrong_sha_path, robot_id="follower", calibration_path=cal_file
+        )
+    with pytest.raises(ValueError, match="does not match"):
+        RealBackend(
+            dry_run=False,
+            mode="plan",
+            joint_map_path=wrong_sha_path,
+            calibration_path=cal_file,
+            robot=fake,
+        )
+
+    # Different robot_id.
+    wrong_robot = json.loads(json.dumps(base))
+    wrong_robot["robot_id"] = "leader"
+    wrong_robot_path = tmp_path / "wrong_robot.json"
+    wrong_robot_path.write_text(json.dumps(wrong_robot), encoding="utf-8")
+    with pytest.raises(ValueError, match="robot_id"):
+        validate_joint_map_for_hardware(
+            wrong_robot_path, robot_id="follower", calibration_path=cal_file
+        )
+
+    # CLI refuses a mismatched map too.
+    rc = real_run_main(
+        [
+            "--i-am-at-the-robot",
+            "--mode",
+            "plan",
+            "--joint-map",
+            str(null_path),
+            "--calibration",
+            str(cal_file),
+        ]
+    )
+    assert rc == 2
+    assert "calibration_sha256 is null" in capsys.readouterr().err
+
+
+def test_validate_recomputes_residuals_and_refuses_edited_map() -> None:
+    poses = json.loads(SYNTHETIC_POSES_FIXTURE.read_text(encoding="utf-8"))
+    valid = json.loads(VALID_JOINT_MAP_FIXTURE.read_text(encoding="utf-8"))
+
+    # Break shoulder_pan's sign, then doctor the stored residuals to look in-tolerance.
+    tampered = json.loads(json.dumps(valid))
+    tampered["joints"]["shoulder_pan"]["sign"] = -1
+    tampered["joints"]["shoulder_pan"]["max_abs_residual_rad"] = 0.0
+    tampered["residuals"]["max_abs_residual_rad"] = 0.0
+    tampered["residuals"]["per_joint_max_abs_rad"]["shoulder_pan"] = 0.0
+    tampered["residuals"]["within_tolerance"] = True
+
+    recomputed = evaluate_joint_map_residuals(tampered, poses)
+    assert recomputed["shoulder_pan"] > MAX_JOINT_MAP_RESIDUAL_RAD
+    with pytest.raises(ValueError, match="exceeds tolerance"):
+        validate_joint_map(tampered)
+
+    # A wrong offset with doctored residuals is refused as well.
+    offset = json.loads(json.dumps(valid))
+    offset["joints"]["elbow_flex"]["offset_rad"] += math.radians(20.0)
+    offset["joints"]["elbow_flex"]["max_abs_residual_rad"] = 0.0
+    offset["residuals"]["max_abs_residual_rad"] = 0.0
+    offset["residuals"]["per_joint_max_abs_rad"]["elbow_flex"] = 0.0
+    offset["residuals"]["within_tolerance"] = True
+    with pytest.raises(ValueError, match="exceeds tolerance"):
+        validate_joint_map(offset)
+
+
+def test_write_joint_map_persists_out_of_tolerance_map(tmp_path: Path) -> None:
+    oot = json.loads(OOT_JOINT_MAP_FIXTURE.read_text(encoding="utf-8"))
+    out = tmp_path / "oot_written.json"
+    write_joint_map(oot, out)
+    assert out.is_file()
+    # Persisted, but the strict plan gate still refuses it.
+    with pytest.raises(ValueError, match="exceeds tolerance"):
+        validate_joint_map(json.loads(out.read_text(encoding="utf-8")))
+
+
 def test_plan_mode_succeeds_with_valid_joint_map(tmp_path: Path) -> None:
     cal_file = _write_fake_calibration(tmp_path / "follower.json")
     home_reading = json.loads(SYNTHETIC_POSES_FIXTURE.read_text(encoding="utf-8"))[0][
@@ -305,3 +439,62 @@ def test_plan_mode_succeeds_with_valid_joint_map(tmp_path: Path) -> None:
     assert len(fake.sent_actions) > 0
     assert record_path is not None and record_path.is_file()
     assert commands_path is not None and commands_path.is_file()
+
+
+def test_plan_move_to_home_uses_mapped_mjcf_frame(tmp_path: Path) -> None:
+    cal_file = _write_fake_calibration(tmp_path / "follower.json")
+    conditions = load_conditions()
+    recorded_home = lookup(conditions, "initial_pose.real_commanded_home.values")
+    jm = load_and_validate_joint_map(VALID_JOINT_MAP_FIXTURE)
+
+    class _FakeLivePlanRobot(_FakeReaderRobot):
+        def get_observation(self) -> dict[str, Any]:
+            return dict(self._observations[min(self._idx, len(self._observations) - 1)])
+
+        def send_action(self, action: dict[str, Any]) -> dict[str, Any]:
+            sent = {k: float(v) for k, v in action.items()}
+            self.sent_actions.append(sent)
+            self._observations = [sent]
+            self._idx = 0
+            return sent
+
+    fake = _FakeLivePlanRobot([recorded_home])
+    with RealBackend(
+        dry_run=False,
+        mode="plan",
+        joint_map_path=VALID_JOINT_MAP_FIXTURE,
+        calibration_path=cal_file,
+        robot=fake,
+        max_step_delta_rad=10.0,
+    ) as backend:
+        backend.connect()
+        # home_pose is expressed in the mapped MJCF frame, not naive degree->radian.
+        expected_mjcf_home = lerobot_to_mjcf(recorded_home, jm)
+        for name in JOINT_NAMES:
+            assert backend.home_pose()[name] == pytest.approx(expected_mjcf_home[name], abs=1e-9)
+
+        # Mapping home back to LeRobot units recovers the sourced recording home.
+        mapped_back = mjcf_to_lerobot(backend.home_pose(), jm)
+        for name in JOINT_NAMES:
+            assert mapped_back[f"{name}.pos"] == pytest.approx(
+                float(recorded_home[name]), abs=1e-6
+            )
+
+        # move_to_home's final commanded MJCF target maps back to the recording home.
+        backend.move_to_home(duration_s=0.2, hz=10.0)
+        last = backend.command_log[-1].safe_targets_rad
+        mapped_last = mjcf_to_lerobot(last, jm)
+        for name in JOINT_NAMES:
+            assert mapped_last[f"{name}.pos"] == pytest.approx(
+                float(recorded_home[name]), abs=1e-3
+            )
+
+
+def test_home_only_without_joint_map_stays_naive_lerobot(tmp_path: Path) -> None:
+    cal_file = _write_fake_calibration(tmp_path / "follower.json")
+    fake = _FakeReaderRobot([])
+    with RealBackend(dry_run=True, calibration_path=cal_file, robot=fake) as backend:
+        for name in JOINT_NAMES:
+            assert backend.home_pose()[name] == pytest.approx(
+                real_home_pose_rad()[name], abs=1e-12
+            )
