@@ -10,6 +10,7 @@ import numpy as np
 
 from so101_classical_control.backend import JOINT_NAMES, RobotBackend
 from so101_classical_control.kinematics.transforms import inverse_se3, pose
+from so101_classical_control.sim.gl_fallback import install_cgl_software_fallback
 from so101_classical_control.sim.scene import scene_xml_path
 
 #: Site that defines the robot base frame for the pose getters.
@@ -117,6 +118,7 @@ class SimBackend(RobotBackend):
         camera_id = self._camera_index(camera)
 
         if self._renderer is None:
+            install_cgl_software_fallback()
             self._renderer = mujoco.Renderer(
                 self._model, height=self._height, width=self._width
             )
