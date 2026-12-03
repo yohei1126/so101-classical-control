@@ -16,6 +16,15 @@ anything. It then checks each waypoint:
 
 A rejected plan is never executed. The loop relies on this: :func:`run_agent`
 executes nothing for a rejected plan, so no ``command_joint_targets`` is issued.
+
+The gate previews the whole plan before any step executes, so a later step is
+planned from the state at preview time (the initial state for a pre-execution
+gate). Execution re-plans each skill after earlier skills move the arm and the
+book, so a later step's commanded waypoints can differ from the ones checked
+here. The gate is a joint-limit and workspace check on each previewed IK
+endpoint, not a contact-physics simulation. See
+:mod:`so101_classical_control.agent.sim_executor` for the measured statement of
+that gap.
 """
 
 from __future__ import annotations
