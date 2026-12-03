@@ -31,8 +31,9 @@ from ..sim.push_grasp_scene import BOARD_EDGE_X_M, BOARD_TOP_Z_M, BOOK_HALF_EXTE
 from .base import (
     DEFAULT_DT_S,
     DEFAULT_TILT_RAD,
+    SkillPlan,
     SkillResult,
-    TrajectoryBuilder,
+    SkillSegment,
     arm_joint_limits,
     joint_vector,
     radial_tilt_direction,
@@ -83,19 +84,13 @@ class GraspSkill:
 
     name = "grasp"
 
-    def run(
-        self,
-        backend: SimBackend,
-        params: GraspParams | None = None,
-        *,
-        dt_s: float = DEFAULT_DT_S,
-        on_step: Callable[[int], None] | None = None,
-    ) -> SkillResult:
+    def plan(self, backend: SimBackend, params: GraspParams | None = None) -> SkillPlan:
+        """Plan the grasp from the current state without moving the arm."""
         params = params or GraspParams()
         limits = arm_joint_limits()
         book_before = backend.get_body_pose("book")
         center = book_before[:3, 3]
-        half_x, _half_y, half_z = BOOK_HALF_EXTENTS_M
+        half_x = BOOK_HALF_EXTENTS_M[0]
 
         leading_edge = float(center[0]) + half_x
         overhang = leading_edge - BOARD_EDGE_X_M
@@ -147,33 +142,49 @@ class GraspSkill:
                 lift_solution.direction_error,
             )
 
-        builder = TrajectoryBuilder(q0, dt_s)
-        builder.add_segment(
-            np.append(pre_solution.joint_angles, GRIPPER_OPEN_RAD),
-            params.descent_duration_s,
-            "pregrasp",
+        segments = (
+            self._segment(
+                pre_solution.joint_angles, GRIPPER_OPEN_RAD, params.descent_duration_s, "pregrasp"
+            ),
+            self._segment(
+                grasp_solution.joint_angles, GRIPPER_OPEN_RAD, params.descent_duration_s, "grasp"
+            ),
+            self._segment(
+                grasp_solution.joint_angles, GRIPPER_CLOSED_RAD, params.close_duration_s, "close"
+            ),
+            self._segment(
+                lift_solution.joint_angles, GRIPPER_CLOSED_RAD, params.lift_duration_s, "lift"
+            ),
         )
-        builder.add_segment(
-            np.append(grasp_solution.joint_angles, GRIPPER_OPEN_RAD),
-            params.descent_duration_s,
-            "grasp",
+        return SkillPlan(
+            self.name,
+            True,
+            "grasp planned",
+            segments=segments,
+            data={"q0": q0, "center": center, "overhang": overhang, "hold_s": params.hold_s},
         )
-        builder.add_segment(
-            np.append(grasp_solution.joint_angles, GRIPPER_CLOSED_RAD),
-            params.close_duration_s,
-            "close",
-        )
-        builder.add_segment(
-            np.append(lift_solution.joint_angles, GRIPPER_CLOSED_RAD),
-            params.lift_duration_s,
-            "lift",
-        )
-        trajectory = builder.build()
+
+    def run(
+        self,
+        backend: SimBackend,
+        params: GraspParams | None = None,
+        *,
+        dt_s: float = DEFAULT_DT_S,
+        on_step: Callable[[int], None] | None = None,
+    ) -> SkillResult:
+        params = params or GraspParams()
+        plan = self.plan(backend, params)
+        if not plan.ok:
+            return SkillResult(self.name, False, plan.reason, trajectory=None, detail=plan.detail)
+
+        trajectory = plan.build_trajectory(plan.data["q0"], dt_s)
         commanded, measured, timestamps = execute_trajectory(
             backend, trajectory, on_step=on_step
         )
         backend.step(params.hold_s)
 
+        center = plan.data["center"]
+        half_z = BOOK_HALF_EXTENTS_M[2]
         book_after = backend.get_body_pose("book")
         lifted = float(book_after[2, 3]) - float(center[2])
         success = lifted >= GRASP_LIFT_MIN_M and float(book_after[2, 3]) > (
@@ -192,15 +203,21 @@ class GraspSkill:
             commanded_rad=commanded,
             measured_rad=measured,
             timestamps_s=tuple(timestamps),
-            detail={"lift_m": lifted, "overhang_before_grasp_m": overhang},
+            detail={"lift_m": lifted, "overhang_before_grasp_m": plan.data["overhang"]},
         )
 
-    def _failed(self, reason: str, position_error_m: float, direction_error: float) -> SkillResult:
-        return SkillResult(
+    def _segment(
+        self, arm_angles: np.ndarray, gripper: float, duration_s: float, phase: str
+    ) -> SkillSegment:
+        """Return a segment endpoint from five arm angles plus a gripper value."""
+        values = (*arm_angles, gripper)
+        return SkillSegment(tuple(float(value) for value in values), duration_s, phase)
+
+    def _failed(self, reason: str, position_error_m: float, direction_error: float) -> SkillPlan:
+        return SkillPlan(
             self.name,
             False,
             reason,
-            trajectory=None,
             detail={
                 "position_error_m": float(position_error_m),
                 "direction_error": float(direction_error),

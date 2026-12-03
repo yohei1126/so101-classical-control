@@ -27,8 +27,9 @@ from ..sim.push_grasp_scene import (
 from .base import (
     DEFAULT_DT_S,
     DEFAULT_TILT_RAD,
+    SkillPlan,
     SkillResult,
-    TrajectoryBuilder,
+    SkillSegment,
     arm_joint_limits,
     joint_vector,
     radial_tilt_direction,
@@ -66,19 +67,13 @@ class PushSkill:
 
     name = "push"
 
-    def run(
-        self,
-        backend: SimBackend,
-        params: PushParams | None = None,
-        *,
-        dt_s: float = DEFAULT_DT_S,
-        on_step: Callable[[int], None] | None = None,
-    ) -> SkillResult:
+    def plan(self, backend: SimBackend, params: PushParams | None = None) -> SkillPlan:
+        """Plan the push from the current state without moving the arm."""
         params = params or PushParams()
         limits = arm_joint_limits()
         book_before = backend.get_body_pose("book")
         center = book_before[:3, 3]
-        half_x, half_y, half_z = BOOK_HALF_EXTENTS_M
+        half_x = BOOK_HALF_EXTENTS_M[0]
 
         contact_x = float(center[0]) - half_x
         target_center_x = BOARD_EDGE_X_M - half_x + float(params.overhang_m)
@@ -148,35 +143,67 @@ class PushSkill:
                 retract_solution.direction_error,
             )
 
-        builder = TrajectoryBuilder(q0, dt_s)
-        builder.add_segment(
-            np.append(pre_solution.joint_angles, GRIPPER_OPEN_RAD),
-            params.descent_duration_s,
-            "prepush",
-        )
-        builder.add_segment(
-            np.append(contact_solution.joint_angles, GRIPPER_CLOSED_RAD),
-            params.descent_duration_s,
-            "contact",
-        )
+        segments: list[SkillSegment] = [
+            self._segment(
+                pre_solution.joint_angles,
+                GRIPPER_OPEN_RAD,
+                params.descent_duration_s,
+                "prepush",
+            ),
+            self._segment(
+                contact_solution.joint_angles,
+                GRIPPER_CLOSED_RAD,
+                params.descent_duration_s,
+                "contact",
+            ),
+        ]
         for key in sorted(solutions):
             if key == contact_key:
                 continue
-            builder.add_segment(
-                np.append(solutions[key].joint_angles, GRIPPER_CLOSED_RAD),
-                params.push_step_duration_s,
-                "push",
+            segments.append(
+                self._segment(
+                    solutions[key].joint_angles,
+                    GRIPPER_CLOSED_RAD,
+                    params.push_step_duration_s,
+                    "push",
+                )
             )
-        builder.add_segment(
-            np.append(retract_solution.joint_angles, GRIPPER_CLOSED_RAD),
-            params.retract_duration_s,
-            "retract",
+        segments.append(
+            self._segment(
+                retract_solution.joint_angles,
+                GRIPPER_CLOSED_RAD,
+                params.retract_duration_s,
+                "retract",
+            )
         )
-        trajectory = builder.build()
+        return SkillPlan(
+            self.name,
+            True,
+            "push planned",
+            segments=tuple(segments),
+            data={"q0": q0, "center": center},
+        )
+
+    def run(
+        self,
+        backend: SimBackend,
+        params: PushParams | None = None,
+        *,
+        dt_s: float = DEFAULT_DT_S,
+        on_step: Callable[[int], None] | None = None,
+    ) -> SkillResult:
+        params = params or PushParams()
+        plan = self.plan(backend, params)
+        if not plan.ok:
+            return SkillResult(self.name, False, plan.reason, trajectory=None, detail=plan.detail)
+
+        trajectory = plan.build_trajectory(plan.data["q0"], dt_s)
         commanded, measured, timestamps = execute_trajectory(
             backend, trajectory, on_step=on_step
         )
 
+        center = plan.data["center"]
+        half_x, half_y, half_z = BOOK_HALF_EXTENTS_M
         book_after = backend.get_body_pose("book")
         after = book_after[:3, 3]
         travel = float(after[0]) - float(center[0])
@@ -222,12 +249,18 @@ class PushSkill:
             },
         )
 
-    def _failed(self, reason: str, position_error_m: float, direction_error: float) -> SkillResult:
-        return SkillResult(
+    def _segment(
+        self, arm_angles: np.ndarray, gripper: float, duration_s: float, phase: str
+    ) -> SkillSegment:
+        """Return a segment endpoint from five arm angles plus a gripper value."""
+        values = (*arm_angles, gripper)
+        return SkillSegment(tuple(float(value) for value in values), duration_s, phase)
+
+    def _failed(self, reason: str, position_error_m: float, direction_error: float) -> SkillPlan:
+        return SkillPlan(
             self.name,
             False,
             reason,
-            trajectory=None,
             detail={
                 "position_error_m": float(position_error_m),
                 "direction_error": float(direction_error),

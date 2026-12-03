@@ -43,6 +43,7 @@ from .judge import LLMJudge
 from .llm import GeminiClient, StubLLM
 from .loop import run_agent, write_trial
 from .planner import SkillPlanner, parse_plan
+from .sim_executor import SIM_SKILL_NAMES, SimSkillExecutor
 from .workspace import DEFAULT_WORKSPACE, WorkspaceBounds
 
 __all__ = [
@@ -61,6 +62,8 @@ __all__ = [
     "PlanValidationError",
     "Planner",
     "SafetyGate",
+    "SIM_SKILL_NAMES",
+    "SimSkillExecutor",
     "SkillExecutionError",
     "SkillExecutor",
     "SkillOutcome",
