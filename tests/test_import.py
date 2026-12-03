@@ -13,6 +13,7 @@ SUBPACKAGES = [
     "sim",
     "real",
     "eval",
+    "agent",
 ]
 
 

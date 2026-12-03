@@ -1,0 +1,76 @@
+{
+  "schema": "agent-fixtures/1",
+  "description": "Scripted StubLLM responses for the six Issue #54 offline scenarios. Each scenario is a list of responses consumed in order; planner and judge responses alternate. Images referenced by name live in frames/.",
+  "scenarios": {
+    "success_first_try": {
+      "instruction": "Move the sponge onto the paper.",
+      "responses": [
+        "{\"steps\": [{\"skill\": \"approach\", \"params\": {\"target\": \"sponge\"}}, {\"skill\": \"grasp\", \"params\": {\"target\": \"sponge\"}}, {\"skill\": \"place\", \"params\": {\"target\": \"paper\"}}]}",
+        "{\"success\": true, \"reason\": \"sponge rests on the paper\"}"
+      ],
+      "final_success": true,
+      "retry_ran": false
+    },
+    "failure_then_success": {
+      "instruction": "Move the sponge onto the paper.",
+      "responses": [
+        "{\"steps\": [{\"skill\": \"approach\", \"params\": {\"target\": \"sponge\"}}, {\"skill\": \"grasp\", \"params\": {\"target\": \"sponge\"}}, {\"skill\": \"place\", \"params\": {\"target\": \"paper\"}}]}",
+        "{\"success\": false, \"stage\": \"place\", \"reason\": \"sponge is left of the paper\"}",
+        "{\"steps\": [{\"skill\": \"approach\", \"params\": {\"target\": \"sponge\"}}, {\"skill\": \"grasp\", \"params\": {\"target\": \"sponge\"}}, {\"skill\": \"place\", \"params\": {\"target\": \"paper\"}}]}",
+        "{\"success\": true, \"reason\": \"sponge rests on the paper\"}"
+      ],
+      "final_success": true,
+      "retry_ran": true
+    },
+    "failure_then_failure": {
+      "instruction": "Move the sponge onto the paper.",
+      "responses": [
+        "{\"steps\": [{\"skill\": \"approach\", \"params\": {\"target\": \"sponge\"}}, {\"skill\": \"place\", \"params\": {\"target\": \"paper\"}}]}",
+        "{\"success\": false, \"stage\": \"place\", \"reason\": \"sponge is left of the paper\"}",
+        "{\"steps\": [{\"skill\": \"approach\", \"params\": {\"target\": \"sponge\"}}, {\"skill\": \"place\", \"params\": {\"target\": \"paper\"}}]}",
+        "{\"success\": false, \"stage\": \"place\", \"reason\": \"sponge still left of the paper\"}"
+      ],
+      "final_success": false,
+      "retry_ran": true
+    },
+    "malformed_llm_output": {
+      "instruction": "Move the sponge onto the paper.",
+      "responses": [
+        "Sure! I will move the sponge. Here is my plan in words, not JSON."
+      ],
+      "final_success": false,
+      "retry_ran": false
+    },
+    "malformed_judge_output": {
+      "instruction": "Move the sponge onto the paper.",
+      "responses": [
+        "{\"steps\": [{\"skill\": \"approach\", \"params\": {\"target\": \"sponge\"}}, {\"skill\": \"grasp\", \"params\": {\"target\": \"sponge\"}}, {\"skill\": \"place\", \"params\": {\"target\": \"paper\"}}]}",
+        "looks great to me, trust me",
+        "{\"steps\": [{\"skill\": \"approach\", \"params\": {\"target\": \"sponge\"}}, {\"skill\": \"grasp\", \"params\": {\"target\": \"sponge\"}}, {\"skill\": \"place\", \"params\": {\"target\": \"paper\"}}]}",
+        "{\"success\": true, \"reason\": \"sponge rests on the paper\"}"
+      ],
+      "final_success": true,
+      "retry_ran": true
+    },
+    "gate_rejects_joint_limit": {
+      "instruction": "Move the sponge onto the paper.",
+      "responses": [
+        "{\"steps\": [{\"skill\": \"approach\", \"params\": {\"target\": \"sponge\"}}]}"
+      ],
+      "preview_override": "joint_limit",
+      "final_success": false,
+      "retry_ran": false,
+      "commands_issued": 0
+    },
+    "gate_rejects_workspace": {
+      "instruction": "Move the sponge onto the paper.",
+      "responses": [
+        "{\"steps\": [{\"skill\": \"approach\", \"params\": {\"target\": \"sponge\"}}]}"
+      ],
+      "preview_override": "workspace",
+      "final_success": false,
+      "retry_ran": false,
+      "commands_issued": 0
+    }
+  }
+}
