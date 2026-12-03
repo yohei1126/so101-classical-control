@@ -9,7 +9,7 @@ on the L01-L02 quantities only: joint angles and ground-truth poses.
 
 Sources
 -------
-- Issue [#10](https://github.com/yohei1126/so101-classical-control/issues/10):
+- Issue [#10](https://github.com/yohei1126/so101-manipulation/issues/10):
   the noise-robustness sweep itself.
 - L02 lecture notes, section "3. Hand-Eye Calibration" and §2.7 (closed-loop
   transform equation), in

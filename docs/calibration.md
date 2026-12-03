@@ -5,12 +5,12 @@ from ground-truth simulation poses. Both are numpy only, and neither inspects an
 image.
 
 - **Eye-in-hand**, Issue
-  [#8](https://github.com/yohei1126/so101-classical-control/issues/8):
+  [#8](https://github.com/yohei1126/so101-manipulation/issues/8):
   `src/so101_classical_control/calibration/hand_eye.py` recovers the fixed
   wrist-camera-to-end-effector transform from relative motions `A X = X B`. The
   sections below up to [Test](#test) describe it.
 - **Camera-to-base (eye-to-hand)**, Issue
-  [#9](https://github.com/yohei1126/so101-classical-control/issues/9):
+  [#9](https://github.com/yohei1126/so101-manipulation/issues/9):
   `src/so101_classical_control/calibration/eye_to_hand.py` recovers the pose of
   the desk-fixed `top_cam` in the robot base frame from the closed-loop transform
   equation, and reuses `solve_ax_xb` as a second estimate. See
@@ -169,7 +169,7 @@ forms all 276 unordered pairs. It also checks that the ground-truth
 
 ## Camera-to-Base (Eye-to-Hand) Calibration
 
-Source: Issue [#9](https://github.com/yohei1126/so101-classical-control/issues/9),
+Source: Issue [#9](https://github.com/yohei1126/so101-manipulation/issues/9),
 plus the L02 material cited below. `top_cam` is the desk-fixed camera that
 [cameras.md](cameras.md) already describes as the eye-to-hand camera. That page's
 **role-level approximation** phrasing still applies: this calibration recovers
@@ -183,7 +183,7 @@ is also the world frame of this scene). It is the same object as the pose of the
 camera in the base frame, i.e. what `get_camera_pose("top_cam")` returns, and
 that is the ground truth the test compares against. `top_cam` is desk-fixed, so
 `T_base_cam` is constant while the arm moves, as Issue
-[#7](https://github.com/yohei1126/so101-classical-control/issues/7) states.
+[#7](https://github.com/yohei1126/so101-manipulation/issues/7) states.
 
 ### Frames
 
@@ -230,7 +230,7 @@ such average.
 
 `T_cam_marker` is the marker pose in the camera frame — the quantity image-based
 marker detection would provide (Issue
-[#20](https://github.com/yohei1126/so101-classical-control/issues/20), not
+[#20](https://github.com/yohei1126/so101-manipulation/issues/20), not
 implemented). In this noiseless simulation it is formed from ground-truth poses:
 
 ```text
@@ -354,7 +354,7 @@ Source `both`, cell pose count N = 24, 50 trials per cell; `camera_to_base_close
 
 - Image-based marker detection — camera intrinsics `K`, distortion, ArUco,
   `solvePnP`, 640x480 rendering — is deferred to Issue
-  [#20](https://github.com/yohei1126/so101-classical-control/issues/20) and is not
+  [#20](https://github.com/yohei1126/so101-manipulation/issues/20) and is not
   implemented; the camera-side marker poses come from ground-truth poses, not
   from pixels, in both directions.
 - Joint calibration and real-robot hand-eye calibration are not implemented.

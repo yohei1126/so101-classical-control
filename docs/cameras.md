@@ -126,7 +126,7 @@ servos give up a little angle holding the arm against the reaction torque of the
 moving jaw.
 
 The camera-to-base calibration of Issue
-[#9](https://github.com/yohei1126/so101-classical-control/issues/9) uses this
+[#9](https://github.com/yohei1126/so101-manipulation/issues/9) uses this
 frame as the arm-side end of the closed-loop transform equation. It works from
 the ground-truth `get_site_pose("ee_marker")` and `get_camera_pose("top_cam")`
 results only; nothing detects the marker in an image. See

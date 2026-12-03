@@ -1,6 +1,6 @@
 # Results
 
-Artifacts of the Issue [#10](https://github.com/yohei1126/so101-classical-control/issues/10)
+Artifacts of the Issue [#10](https://github.com/yohei1126/so101-manipulation/issues/10)
 noise-robustness sweep: a simulation experiment with MuJoCo ground-truth poses,
 synthetic Gaussian noise on joint angles and marker poses, no images, and no real
 robot.

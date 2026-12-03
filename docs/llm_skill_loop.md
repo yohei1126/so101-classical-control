@@ -1,6 +1,6 @@
 # LLM skill loop
 
-Issue [#54](https://github.com/yohei1126/so101-classical-control/issues/54).
+Issue [#54](https://github.com/yohei1126/so101-manipulation/issues/54).
 
 This page describes `src/so101_classical_control/agent/`: a small layer that
 turns a language instruction into a sequence of named skills, checks that

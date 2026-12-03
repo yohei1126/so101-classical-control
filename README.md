@@ -1,6 +1,8 @@
-# so101-classical-control
+# so101-manipulation
 
 This repository contains robot and simulation code for Matsuo Lab Physical AI Applied2. The purpose is to implement classical control on the SO-101 robot arm and compare it with the Applied1 ACT (Action Chunking with Transformers) policy on the same sponge-to-paper pick-and-place task.
+
+The installable Python package remains `so101-classical-control`, with import package `so101_classical_control`.
 
 All code and documentation in this repository are in English.
 
