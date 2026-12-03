@@ -1,0 +1,70 @@
+<mujoco model="so101_push_grasp">
+  <!-- Push-then-grasp scene for Issue #53.
+
+    Derived from sponge_paper_scene.xml: same arm (vendored robotstudio_so101),
+    same desk, same desk-fixed top_cam, same desk_marker site, and the same
+    wrist_cam from the included arm model.
+
+    Sim simplification: the 140 x 70 cm desk edges are out of the arm's reach,
+    so this scene adds a raised board whose +X edge is a documented reachable
+    "desk edge". A thin flat book starts on the board, away from that edge.
+    Pushing the book along +X moves it to the board edge and leaves a small
+    overhang, from which a grasp can pick it up. See docs/push_grasp.md.
+  -->
+  <include file="robotstudio_so101/so101.xml"/>
+  <compiler angle="radian" meshdir="robotstudio_so101/assets" autolimits="true"/>
+
+  <statistic center="0.25 0 0.1" extent="0.5"/>
+
+  <visual>
+    <headlight diffuse="0.6 0.6 0.6" ambient="0.25 0.25 0.25" specular="0 0 0"/>
+    <global azimuth="160" elevation="-20"/>
+  </visual>
+
+  <asset>
+    <texture type="skybox" builtin="gradient" rgb1="0.3 0.5 0.7" rgb2="0 0 0" width="512" height="3072"/>
+    <texture type="2d" name="desk_texture" builtin="checker" mark="edge" rgb1="0.55 0.40 0.28"
+      rgb2="0.48 0.34 0.23" markrgb="0.6 0.5 0.4" width="300" height="300"/>
+    <material name="desk_material" texture="desk_texture" texuniform="true" texrepeat="2 2"
+      reflectance="0.1"/>
+    <material name="board_material" rgba="0.35 0.42 0.52 1"/>
+    <material name="book_material" rgba="0.80 0.16 0.16 1"/>
+  </asset>
+
+  <worldbody>
+    <light pos="0.2 0 1.5" dir="0 0 -1" directional="true"/>
+
+    <!-- Desk-fixed overview camera, identical to sponge_paper_scene.xml. -->
+    <camera name="top_cam" mode="fixed" pos="0.348 -0.085 0.628"
+      xyaxes="0.964568 -0.208547 -0.161604 0.220574 0.973508 0.060246" fovy="43.3"/>
+
+    <!-- Desk. 140 cm (Y) x 70 cm (X) table; top surface at z = 0. -->
+    <body name="desk" pos="0.304 0.035 -0.02">
+      <geom name="desk" type="box" size="0.35 0.70 0.02" material="desk_material"
+        friction="1 0.005 0.0001"/>
+    </body>
+
+    <!-- Marker frame, identical to sponge_paper_scene.xml, on the desk top (z = 0). -->
+    <site name="desk_marker" pos="0.30 0 0" quat="1 0 0 0" group="3"/>
+
+    <!-- Raised board: 20 x 24 x 2 cm, top surface at z = 0.02. Its +X edge at
+      x = 0.36 m is the documented reachable "desk edge". -->
+    <body name="board" pos="0.26 0.0 0.01">
+      <geom name="board" type="box" size="0.10 0.12 0.01" material="board_material"
+        friction="1 0.005 0.0001"/>
+    </body>
+
+    <!-- Thin flat book: 8 x 6 x 2 cm, lying flat on the board (z in [0.020, 0.040]).
+      The 2 cm thickness is what the vendored parallel-jaw gripper can close on;
+      at the book's starting position on the solid board the jaws cannot reach
+      the book's side faces, so an in-place top-down grasp does not lift it (see
+      docs/push_grasp.md). Starts with its centre at x = 0.24, so its leading
+      (+X) edge at x = 0.28 is 0.08 m from the board edge at x = 0.36. Free body:
+      pushing must move it. -->
+    <body name="book" pos="0.24 0.0 0.030">
+      <freejoint name="book_free"/>
+      <geom name="book" type="box" size="0.04 0.03 0.010" material="book_material"
+        mass="0.03" friction="1 0.005 0.0001"/>
+    </body>
+  </worldbody>
+</mujoco>

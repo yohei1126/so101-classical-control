@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
@@ -54,8 +55,15 @@ def _is_sponge_on_paper(sponge_pose: np.ndarray, paper_pose: np.ndarray) -> bool
 def execute_trajectory(
     backend: RobotBackend,
     trajectory: JointTrajectory,
+    *,
+    on_step: Callable[[int], None] | None = None,
 ) -> tuple[dict[str, list[float]], dict[str, list[float]], list[float]]:
-    """Drive ``backend`` along ``trajectory`` and return commanded, measured, and timestamps."""
+    """Drive ``backend`` along ``trajectory`` and return commanded, measured, and timestamps.
+
+    ``on_step``, when given, is called with the step index after each step has
+    been applied and recorded. A caller can use it to sample the backend (for
+    example to capture camera frames on a stride).
+    """
     commanded: dict[str, list[float]] = {name: [] for name in JOINT_NAMES}
     measured: dict[str, list[float]] = {name: [] for name in JOINT_NAMES}
     timestamps: list[float] = []
@@ -71,6 +79,8 @@ def execute_trajectory(
             commanded[name].append(targets[name])
             measured[name].append(float(pos[name]))
         timestamps.append(float(backend.time_s))
+        if on_step is not None:
+            on_step(step)
 
     return commanded, measured, timestamps
 
