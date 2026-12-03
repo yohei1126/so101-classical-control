@@ -183,9 +183,12 @@ class PushSkill:
         leading_edge = float(after[0]) + half_x
         edge_distance = leading_edge - BOARD_EDGE_X_M
         resting_error = abs(float(after[2]) - (BOARD_TOP_Z_M + half_z))
+        # Support check: the book must stay over the board laterally and at its
+        # resting height. (A trailing-edge x clause was removed: with the overhang
+        # capped at MAX_EDGE_OVERHANG_M < 2 * half_x, the trailing edge is always
+        # still over the board, so that clause could never fail and was vacuous.)
         still_on_board = (
-            (float(after[0]) - half_x) < BOARD_EDGE_X_M
-            and abs(float(after[1])) <= BOARD_HALF_EXTENTS_M[1] + half_y
+            abs(float(after[1])) <= BOARD_HALF_EXTENTS_M[1] + half_y
             and resting_error <= BOOK_Z_TOL_M
         )
         success = (

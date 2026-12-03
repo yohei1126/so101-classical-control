@@ -26,6 +26,7 @@ from so101_classical_control.sim.push_grasp_scene import (
 from so101_classical_control.skills import (
     ApproachParams,
     ApproachSkill,
+    GraspParams,
     GraspSkill,
     PushSkill,
     run_push_then_grasp,
@@ -62,7 +63,7 @@ def test_grasp_is_clearly_labeled_standin() -> None:
     assert "act" in doc.lower()
 
 
-def test_starting_layout_is_a_poor_in_place_grasp() -> None:
+def test_starting_layout_grasp_aimed_at_the_book_does_not_lift_it() -> None:
     with SimBackend(push_grasp_scene_xml_path()) as backend:
         book = backend.get_body_pose("book")[:3, 3]
 
@@ -71,11 +72,11 @@ def test_starting_layout_is_a_poor_in_place_grasp() -> None:
     assert book[2] == pytest.approx(BOARD_TOP_Z_M + BOOK_HALF_EXTENTS_M[2], abs=1e-9)
     assert BOOK_HALF_EXTENTS_M[2] < BOOK_HALF_EXTENTS_M[0]
 
-    # The book lies flat on the solid board, so a top-down in-place grasp is
-    # blocked by the board and cannot lift it. This is the geometric criterion
-    # that motivates pushing to the edge first.
+    # Aim the grasp at the book's centroid where it lies on the board (jaws
+    # straddling the width), not at the board edge. That attempt does not lift the
+    # book, which is the measured motivation for pushing it to the edge first.
     with SimBackend(push_grasp_scene_xml_path()) as backend:
-        in_place = GraspSkill().run(backend)
+        in_place = GraspSkill().run(backend, GraspParams(in_place=True))
     assert in_place.success is False
     assert in_place.detail["lift_m"] < GRASP_LIFT_MIN_M
 

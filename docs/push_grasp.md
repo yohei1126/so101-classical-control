@@ -35,17 +35,21 @@ edge". It is a board on the desk, not the real desk edge.
 These constants live in `sim/push_grasp_scene.py`
 (`BOARD_EDGE_X_M`, `BOARD_TOP_Z_M`, `BOOK_HALF_EXTENTS_M`, `BOOK_INITIAL_CENTER_M`).
 
-### The starting pose is a poor in-place grasp
+### An in-place grasp on the starting layout does not lift the book
 
-The book lies flat on the solid board. A top-down parallel-jaw grasp needs the
-jaws to reach the book's side faces, but the board fills the space beside the
-book, so the jaws cannot close around it where it sits. This is the geometric
-criterion that motivates the push: after the book overhangs the board edge, the
-exposed tongue can be straddled and lifted.
+The book lies flat on the solid board, away from the edge. Aiming the same
+`GraspSkill` motion at the book's centroid where it lies on the board (jaws
+straddling its 6 cm width, `GraspParams(in_place=True)`) closes the jaws on the
+book but does not lift it: the measured rise is `-0.0001 m`, below the `0.03 m`
+threshold, so `success = false`. This is what the test
+`test_starting_layout_grasp_aimed_at_the_book_does_not_lift_it` measures. It is
+the measured motivation for the push, and it is the only in-place claim made
+here: no claim is made that the board "blocks" the jaws. The grasp as written
+simply does not lift the book before the push.
 
-Measured at commit `c636991`: an in-place `GraspSkill` run on the starting layout
-returns `success = false` with a book rise of `-0.0001 m` (below the `0.03 m`
-lift threshold). After the push, the same grasp lifts the book (see
+Measured at commit `c636991`, and re-measured by the test above on the current
+code with the same result: the in-place run returns `success = false` with a book
+rise of `-0.0001 m`. After the push, the same grasp lifts the book (see
 [Measured results](#measured-results-commit-c636991)).
 
 ## Skills
@@ -120,6 +124,12 @@ writes:
 - `trajectory.json` — the preflight trajectory format (`"unit": "rad"`,
   `joint_names`, `commanded_targets`, `measured_positions`, `timestamps_s`).
 - `top_cam.png` and `wrist_cam.png` of the final state.
+
+The record's `environment` field is the existing fixed label `mujoco_mps`
+(`run_push_then_grasp(..., environment=...)` defaults to it), whatever GL
+backend the host actually used. This run rendered on this machine with
+`MUJOCO_GL=egl`, but the `environment` label is `mujoco_mps` regardless of that
+backend; it is a run-record label, not a description of the host GL setup.
 
 ## How to run
 

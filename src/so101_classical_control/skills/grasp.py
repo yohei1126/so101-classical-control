@@ -8,9 +8,12 @@ simulation-only stand-in: it uses the vendored parallel-jaw gripper and real
 MuJoCo contact to close on the 2 cm overhanging tongue, but nothing here has been
 run on hardware, and it is not the ACT policy.
 
-The book is only graspable once its leading edge overhangs the board edge (see
-:class:`~so101_classical_control.skills.push.PushSkill`); an in-place top-down
-grasp is blocked by the board, which is why the sequence pushes first.
+The book is grasped where its leading edge overhangs the board edge (see
+:class:`~so101_classical_control.skills.push.PushSkill`), which is why the
+sequence pushes first. With ``GraspParams(in_place=True)`` the same motion is
+aimed at the book's centroid where it lies on the board; that attempt does not
+lift the book (see ``docs/push_grasp.md``), which is the measured motivation for
+pushing to the edge first.
 """
 
 from __future__ import annotations
@@ -57,6 +60,10 @@ class GraspParams:
     jaw_y_offset_m: float = GRASP_JAW_Y_OFFSET_M
     roll_rad: float = GRASP_ROLL_RAD
     tilt_rad: float = DEFAULT_TILT_RAD
+    #: Aim at the book's centroid where it lies instead of at the edge overhang.
+    #: Used to measure that an in-place grasp on the starting layout does not lift
+    #: the book; the default (``False``) is the edge grasp the sequence uses.
+    in_place: bool = False
     pregrasp_height_m: float = 0.05
     lift_height_m: float = 0.06
     hold_s: float = GRASP_HOLD_S
@@ -91,10 +98,15 @@ class GraspSkill:
 
         leading_edge = float(center[0]) + half_x
         overhang = leading_edge - BOARD_EDGE_X_M
-        tongue_x = BOARD_EDGE_X_M + max(_MIN_TONGUE_M, overhang / 2.0)
-        grasp_target = np.array(
-            [tongue_x, float(center[1]) + params.jaw_y_offset_m, float(center[2])]
-        )
+        if params.in_place:
+            # Aim at the book's centroid where it lies on the board, with the jaws
+            # straddling the width, instead of at the edge overhang.
+            grasp_x = float(center[0])
+            grasp_y = float(center[1])
+        else:
+            grasp_x = BOARD_EDGE_X_M + max(_MIN_TONGUE_M, overhang / 2.0)
+            grasp_y = float(center[1]) + params.jaw_y_offset_m
+        grasp_target = np.array([grasp_x, grasp_y, float(center[2])])
         pre_target = grasp_target + np.array([0.0, 0.0, params.pregrasp_height_m])
         lift_target = grasp_target + np.array([0.0, 0.0, params.lift_height_m])
 
