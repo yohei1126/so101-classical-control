@@ -2,7 +2,7 @@
 
 ## Package Layout
 
-All source code is located under `src/so101_classical_control/`. The repository contains eight subpackages:
+All source code is located under `src/so101_classical_control/`. The repository contains nine subpackages:
 
 - `kinematics` — SO(3)/SE(3) transform utilities, DH and product-of-exponentials forward kinematics, planar 2R closed-form IK, and numerical damped-pseudo-inverse IK for the five arm joints.
 - `calibration` — Hand-eye calibration from ground-truth poses, in both directions: eye-in-hand `A X = X B` and camera-to-base (eye-to-hand). Joint calibration is not implemented yet.
@@ -12,10 +12,11 @@ All source code is located under `src/so101_classical_control/`. The repository 
 - `sim` — Simulation backends and environment wrappers.
 - `real` — Hardware interfaces for the physical SO-101 arm.
 - `eval` — Evaluation metrics and experiment runners.
+- `skills` — Composable classical-control skills for the Issue #53 push-then-grasp task (`approach`, `push`, `grasp`), plus `run_push_then_grasp` and a headless demo. Built on `planning` and `control`; runs on `SimBackend` only. The grasp is a classical simulation stand-in for the ACT policy. See [push_grasp.md](push_grasp.md).
 
-Three of the eight subpackages (`perception`, `planning`, and `control`) are currently scaffold stubs. Specific APIs, classes, command-line interfaces, or features in those packages are not yet implemented.
+Three of the nine subpackages (`perception`, `planning`, and `control`) are currently scaffold stubs. Specific APIs, classes, command-line interfaces, or features in those packages are not yet implemented.
 
-A thin goal-level layer sits above the means libraries: `src/so101_classical_control/goals.py`. Public names there describe the task (for example `locate_gripper_from_joint_angles`, `reach_target_pose`, `locate_sponge_in_base_frame`) and call existing helpers in `kinematics/` and `calibration/` plus the `modern_robotics` package. Each public function's docstring cites a Modern Robotics section, the matching lecture, and the means it calls. This is a module of the top-level package, not a ninth subpackage.
+A thin goal-level layer sits above the means libraries: `src/so101_classical_control/goals.py`. Public names there describe the task (for example `locate_gripper_from_joint_angles`, `reach_target_pose`, `locate_sponge_in_base_frame`) and call existing helpers in `kinematics/` and `calibration/` plus the `modern_robotics` package. Each public function's docstring cites a Modern Robotics section, the matching lecture, and the means it calls. This is a module of the top-level package, not a subpackage of its own.
 
 The `eval/` subpackage is no longer a stub:
 - `src/so101_classical_control/eval/noise_robustness.py` is the Issue #10 noise-robustness sweep. It collects ground-truth poses once from `SimBackend`, injects synthetic Gaussian noise on joint angles and marker poses, calls the existing eye-in-hand and camera-to-base solvers unchanged, and writes a raw trials CSV, a committed summary CSV, and a committed PNG under `results/`. It is runnable as `python -m so101_classical_control.eval.noise_robustness`; the package import stays light and `matplotlib` is imported only inside the plotting function. See [calibration.md](calibration.md) and [../results/README.md](../results/README.md).
