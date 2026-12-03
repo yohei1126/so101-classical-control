@@ -4,13 +4,14 @@ For every step the gate calls :meth:`SkillExecutor.joint_targets_preview`, which
 returns the joint-space waypoints the skill *would* command without moving
 anything. It then checks each waypoint:
 
-* every arm joint is present (so the tool pose is well defined),
+* every arm joint and ``gripper`` is present (a missing commanded joint is a
+  rejection, so the intent of the waypoint is fully specified),
 * every named joint (the five arm joints and ``gripper``) lies inside the MJCF
   ``jnt_range`` inset by
   :data:`~so101_classical_control.eval.preflight.SOFT_LIMIT_INSET_RAD`,
 * no joint name outside :data:`so101_classical_control.backend.JOINT_NAMES` is
   present, so a misspelled joint cannot slip a target past the checks,
-* the forward-kinematics tool position lies inside the documented workspace box
+* the forward-kinematics tool position is at or above the documented desk floor
   (:class:`~.workspace.WorkspaceBounds`).
 
 A rejected plan is never executed. The loop relies on this: :func:`run_agent`
@@ -40,7 +41,7 @@ _EPS: Final[float] = 1e-9
 
 @dataclass(frozen=True)
 class SafetyGate:
-    """Check a plan against joint limits and a workspace box before execution.
+    """Check a plan against joint limits and the desk floor before execution.
 
     Attributes
     ----------
@@ -48,7 +49,7 @@ class SafetyGate:
         ``{joint_name: (low, high)}`` in radians, from the MJCF the executor
         drives. Construct with :func:`gate_for_scene` to read the shared scene.
     workspace
-        Coarse Cartesian box for the tool tip (reach radius and z floor).
+        Documented desk floor for the tool tip (the lowest allowed z).
     inset_rad
         Margin kept inside each joint limit; defaults to the MuJoCo preflight
         inset so a gate-approved target also passes the preflight target check.
@@ -115,6 +116,8 @@ class SafetyGate:
                 problems.append(f"{joint}={value!r} is not finite")
                 continue
             values[joint] = value
+        if "gripper" not in waypoint:
+            problems.append("missing joint 'gripper'")
         unknown = sorted(set(waypoint) - set(JOINT_NAMES))
         problems.extend(f"unknown joint {joint!r}" for joint in unknown)
         if problems:
@@ -133,27 +136,26 @@ class SafetyGate:
                 )
 
         # The gripper is not part of the arm chain (it does not move the tool
-        # pose), but it is still a commanded joint and must respect its range.
-        if "gripper" in waypoint:
-            gripper = waypoint["gripper"]
-            if isinstance(gripper, bool) or not isinstance(gripper, int | float):
-                problems.append(f"gripper={gripper!r} is not a number")
-            elif not math.isfinite(float(gripper)):
-                problems.append(f"gripper={gripper!r} is not finite")
+        # pose), but it is a commanded joint and must respect its range.
+        gripper = waypoint["gripper"]
+        if isinstance(gripper, bool) or not isinstance(gripper, int | float):
+            problems.append(f"gripper={gripper!r} is not a number")
+        elif not math.isfinite(float(gripper)):
+            problems.append(f"gripper={gripper!r} is not finite")
+        else:
+            limit = self.joint_limits.get("gripper")
+            if limit is None:
+                problems.append("gripper: no limit supplied to the gate")
             else:
-                limit = self.joint_limits.get("gripper")
-                if limit is None:
-                    problems.append("gripper: no limit supplied to the gate")
-                else:
-                    low, high = limit
-                    value = float(gripper)
-                    if not (
-                        low + self.inset_rad - _EPS <= value <= high - self.inset_rad + _EPS
-                    ):
-                        problems.append(
-                            f"gripper={value:.6f} rad outside "
-                            f"[{low + self.inset_rad:.6f}, {high - self.inset_rad:.6f}] rad"
-                        )
+                low, high = limit
+                value = float(gripper)
+                if not (
+                    low + self.inset_rad - _EPS <= value <= high - self.inset_rad + _EPS
+                ):
+                    problems.append(
+                        f"gripper={value:.6f} rad outside "
+                        f"[{low + self.inset_rad:.6f}, {high - self.inset_rad:.6f}] rad"
+                    )
         if problems:
             return problems
 

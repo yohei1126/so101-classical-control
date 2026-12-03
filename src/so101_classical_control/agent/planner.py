@@ -16,14 +16,17 @@ Rules, each enforced with an explicit message:
 * ``steps`` is a non-empty list of at most :data:`MAX_PLAN_STEPS` objects;
 * every step has exactly ``skill`` and ``params``; ``params`` is an object with
   string keys and JSON-scalar values (str, number, bool, or null);
+* every numeric parameter is finite: ``NaN`` and ``Infinity`` from ``json.loads``
+  are rejected, so no non-finite value can reach an executor;
 * every ``skill`` is in :data:`SKILL_NAMES`.
 """
 
 from __future__ import annotations
 
 import json
+import math
 from collections.abc import Mapping
-from typing import Any, Final
+from typing import Any, Final, NoReturn
 
 from .interfaces import (
     MAX_PLAN_STEPS,
@@ -86,16 +89,25 @@ def _extract_json_object(text: str) -> str:
     return candidate[start : end + 1]
 
 
+def _reject_constant(value: str) -> NoReturn:
+    """Reject the non-finite ``NaN``/``Infinity`` literals ``json`` accepts."""
+    raise PlanValidationError(
+        f"non-finite number {value!r} is not allowed in plan parameters"
+    )
+
+
 def _is_scalar(value: Any) -> bool:
-    """Whether ``value`` is a JSON scalar the parameters may carry."""
-    return value is None or isinstance(value, str | bool | int | float)
+    """Whether ``value`` is a finite JSON scalar the parameters may carry."""
+    if value is None or isinstance(value, str | bool | int):
+        return True
+    return isinstance(value, float) and math.isfinite(value)
 
 
 def parse_plan(text: str) -> Plan:
     """Parse and strictly validate an LLM response into a :class:`Plan`."""
     raw = _extract_json_object(text)
     try:
-        loaded = json.loads(raw)
+        loaded = json.loads(raw, parse_constant=_reject_constant)
     except json.JSONDecodeError as error:
         raise PlanValidationError(f"LLM output is not valid JSON: {error.msg}") from error
     if not isinstance(loaded, dict):

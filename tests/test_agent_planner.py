@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+
 import pytest
 
 from agent_helpers import load_scenarios
@@ -14,8 +16,10 @@ from so101_classical_control.agent.interfaces import (
 from so101_classical_control.agent.llm import StubLLM
 from so101_classical_control.agent.planner import (
     SkillPlanner,
+    _is_scalar,
     build_prompt,
     parse_plan,
+    plan_from_params,
 )
 
 
@@ -96,3 +100,27 @@ def test_skill_planner_propagates_malformed_output() -> None:
     llm = StubLLM(scenario["responses"])
     with pytest.raises(PlanValidationError):
         SkillPlanner(llm).plan(scenario["instruction"])
+
+
+@pytest.mark.parametrize("literal", ["NaN", "Infinity", "-Infinity"])
+def test_parse_rejects_non_finite_json_constants(literal: str) -> None:
+    text = f'{{"steps": [{{"skill": "approach", "params": {{"distance_m": {literal}}}}}]}}'
+    with pytest.raises(PlanValidationError, match="non-finite"):
+        parse_plan(text)
+
+
+def test_is_scalar_rejects_non_finite_floats() -> None:
+    assert _is_scalar(1.0)
+    assert _is_scalar(1)
+    assert _is_scalar("x")
+    assert _is_scalar(None)
+    assert not _is_scalar(math.nan)
+    assert not _is_scalar(math.inf)
+    assert not _is_scalar(-math.inf)
+
+
+def test_plan_from_params_rejects_non_finite_values() -> None:
+    with pytest.raises(PlanValidationError, match="non-finite"):
+        plan_from_params([{"skill": "approach", "params": {"distance_m": math.nan}}])
+    with pytest.raises(PlanValidationError, match="non-finite"):
+        plan_from_params([{"skill": "approach", "params": {"distance_m": math.inf}}])

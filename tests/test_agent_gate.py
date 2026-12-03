@@ -20,7 +20,6 @@ from so101_classical_control.agent.interfaces import (
 from so101_classical_control.agent.planner import plan_from_params
 from so101_classical_control.agent.workspace import DEFAULT_WORKSPACE, WorkspaceBounds
 from so101_classical_control.eval.preflight import SOFT_LIMIT_INSET_RAD
-from so101_classical_control.goals import SO101_WORKSPACE_RADIUS_BOUND
 from so101_classical_control.kinematics import ARM_JOINT_NAMES, forward_kinematics
 
 
@@ -107,6 +106,18 @@ def test_gate_rejects_missing_arm_joint() -> None:
     assert any("missing arm joint" in v for v in decision.violations)
 
 
+def test_gate_rejects_missing_gripper() -> None:
+    # The gripper is a commanded joint, so a waypoint that omits it is rejected
+    # exactly like one missing an arm joint, with no command issued.
+    gate = gate_for_scene()
+    waypoint = {name: 0.0 for name in ARM_JOINT_NAMES}
+    executor = FakeSkillExecutor(previews={"approach": (waypoint,)})
+    decision = gate.check(Plan((SkillStep("approach"),)), executor)
+    assert decision.allowed is False
+    assert any("missing joint 'gripper'" in v for v in decision.violations)
+    assert executor.executed == []
+
+
 def test_gate_rejects_non_numeric_and_non_finite() -> None:
     gate = gate_for_scene()
     bad_type = {**{name: 0.0 for name in ARM_JOINT_NAMES}, "shoulder_pan": "zero"}
@@ -162,17 +173,22 @@ def test_gate_rejects_unknown_joint_name() -> None:
 
 
 def test_workspace_bounds_default_facts() -> None:
-    assert DEFAULT_WORKSPACE.reach_radius_m == SO101_WORKSPACE_RADIUS_BOUND
     assert DEFAULT_WORKSPACE.z_floor_m == 0.0
     assert DEFAULT_WORKSPACE.violation(0.0, 0.0, 0.1) is None
     assert DEFAULT_WORKSPACE.violation(0.0, 0.0, -0.01) is not None
-    assert DEFAULT_WORKSPACE.violation(1.0, 0.0, 0.1) is not None
+
+
+def test_workspace_does_not_check_horizontal_reach() -> None:
+    # The horizontal reach check was removed: the DH sum-of-link-lengths bound
+    # already holds for every FK configuration, so a far-out horizontal point is
+    # not a separate violation.
+    assert DEFAULT_WORKSPACE.violation(10.0, 10.0, 0.1) is None
 
 
 def test_workspace_bounds_custom() -> None:
-    bounds = WorkspaceBounds(reach_radius_m=0.3, z_floor_m=0.02)
+    bounds = WorkspaceBounds(z_floor_m=0.02)
     assert bounds.violation(0.2, 0.0, 0.05) is None
-    assert bounds.violation(0.4, 0.0, 0.05) is not None
+    assert bounds.violation(0.2, 0.0, 0.01) is not None
 
 
 def test_preview_waypoints_are_real_fk_positions() -> None:

@@ -23,6 +23,7 @@ from so101_classical_control.agent.judge import LLMJudge
 from so101_classical_control.agent.llm import StubLLM
 from so101_classical_control.agent.loop import TRIAL_FILE_NAME, run_agent, write_trial
 from so101_classical_control.agent.planner import SkillPlanner
+from so101_classical_control.kinematics import ARM_JOINT_NAMES
 
 
 def _run(scenario: dict, *, previews: dict | None = None, out_dir: Path | None = None):
@@ -87,6 +88,38 @@ def test_malformed_llm_output_issues_no_commands() -> None:
     assert executor.executed == []
     # The planner failed, so the judge was never called.
     assert len(llm.calls) == 1
+
+
+def test_non_finite_plan_issues_no_commands() -> None:
+    # NaN makes the plan invalid, so the loop records a plan error and never
+    # touches the executor: no preview and no execute call.
+    llm = StubLLM(
+        ['{"steps": [{"skill": "approach", "params": {"distance_m": NaN}}]}']
+    )
+    executor = FakeSkillExecutor(images=fixture_images())
+    record = run_agent(
+        "Move the sponge onto the paper.",
+        executor,
+        SkillPlanner(llm),
+        LLMJudge(llm),
+        gate_for_scene(),
+    )
+    assert record.final_success is False
+    assert record.retry_ran is False
+    assert record.attempts[0].plan_error is not None
+    assert "non-finite" in record.attempts[0].plan_error
+    assert record.attempts[0].commands_issued == 0
+    assert executor.calls == []
+
+
+def test_gate_rejects_missing_gripper_with_zero_commands() -> None:
+    waypoint = {name: 0.0 for name in ARM_JOINT_NAMES}
+    previews = {"approach": (waypoint,)}
+    record, executor, _ = _run(_SCENARIOS["gate_rejects_joint_limit"], previews=previews)
+    assert record.attempts[0].gate["allowed"] is False
+    assert any("gripper" in v for v in record.attempts[0].gate["violations"])
+    assert record.attempts[0].commands_issued == 0
+    assert executor.executed == []
 
 
 def test_malformed_judge_output_is_failure_and_retries() -> None:

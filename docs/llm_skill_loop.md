@@ -20,7 +20,7 @@ touched, and no hardware moves. Nothing in this page is a robot result.
   validated parameters as data. Joint targets are produced only by an executor,
   and only after the gate approves the plan.
 - A safety gate checks the joint-space waypoints a skill *would* command against
-  the documented joint limits and a workspace box, and rejects a violating plan
+  the documented joint limits and the desk floor, and rejects a violating plan
   with **no command issued**.
 - The judge reads `top_cam` and/or `wrist_cam` and returns a strict JSON
   `{success, stage?, reason}`. A malformed judge response is treated as a
@@ -41,7 +41,7 @@ the concrete `push`/`grasp` skills, and no adapter to them exists yet (see
 | Module | Role |
 |---|---|
 | `interfaces.py` | `SkillExecutor` and `LLMClient` Protocols; `Plan`, `SkillStep`, `SkillOutcome`, `JudgeVerdict`, `GateDecision`, `AttemptRecord`, `TrialRecord`; `SKILL_NAMES`. |
-| `workspace.py` | `WorkspaceBounds` (reach radius and z floor) and `DEFAULT_WORKSPACE`. |
+| `workspace.py` | `WorkspaceBounds` (desk floor) and `DEFAULT_WORKSPACE`. |
 | `gate.py` | `SafetyGate` and `gate_for_scene()`: joint-limit and workspace checks on previews. |
 | `planner.py` | `SkillPlanner`, `build_prompt`, and `parse_plan` (strict JSON validation). |
 | `judge.py` | `LLMJudge`, `build_judge_prompt`, and `parse_verdict` (malformed is a failure). |
@@ -59,22 +59,30 @@ any command, and there is no other path to a joint command in this package.
    `{"steps": [{"skill": ..., "params": {...}}]}`. It rejects a missing or extra
    top-level key, a non-list or empty `steps`, more than `MAX_PLAN_STEPS` (8)
    steps, a step whose keys are not exactly `skill` and `params`, a skill not in
-   `SKILL_NAMES`, `params` that is not an object of scalar values, and non-string
-   parameter names. A rejected plan is logged and the loop stops with zero
-   commands.
+   `SKILL_NAMES`, `params` that is not an object of scalar values, non-string
+   parameter names, and non-finite numbers (`NaN`/`Infinity`). A rejected plan
+   is logged and the loop stops with zero commands, before any executor call.
 2. **The gate previews without moving.** `SafetyGate.check` calls
    `SkillExecutor.joint_targets_preview(skill, params)` and checks each returned
    joint mapping:
-   - all five arm joints are present and finite;
+   - all five arm joints and `gripper` are present and finite; a missing joint
+     is a rejection, just like an out-of-range one;
    - every named joint (the five arm joints and `gripper`) is inside the MJCF
      `jnt_range` inset by
      [`SOFT_LIMIT_INSET_RAD`](../src/so101_classical_control/eval/preflight.py)
      (1e-3 rad), the same margin the MuJoCo preflight applies to commanded
      targets; a joint name outside `JOINT_NAMES` is rejected, so a misspelled key
      cannot slip a target past the check;
-   - the forward-kinematics tool position is inside `WorkspaceBounds`: within the
-     reachable radius (`SO101_WORKSPACE_RADIUS_BOUND`, derived from the DH link
-     lengths) and at or above the desk top surface (`z = 0` in the `baseframe`).
+   - the forward-kinematics tool position is at or above the desk top surface
+     (`z = 0` in the `baseframe`, the only constraint in `WorkspaceBounds`).
+
+   Only the desk floor is checked in Cartesian space. There is **no** separate
+   horizontal reach check: the DH sum-of-link-lengths bound
+   (`SO101_WORKSPACE_RADIUS_BOUND`) already bounds the full 3D distance from the
+   base to `gripperframe`, so for any joint configuration the forward-kinematics
+   tool point is inside it and its horizontal distance is too. Comparing the
+   horizontal distance against that same bound could never reject a waypoint,
+   so it is not claimed as a constraint.
 
    A violating plan returns `GateDecision(allowed=False, violations=[...])` and
    `run_agent` executes nothing, so the trial records `commands_issued: 0`.
@@ -84,8 +92,8 @@ any command, and there is no other path to a joint command in this package.
    because the plan must be changed, not re-run.
 
 The joint limits are read from the shared scene with
-`eval.preflight.joint_limits_from_mjcf`; the workspace facts are the model's own
-reach bound and the desk surface height. No threshold here is tuned or invented.
+`eval.preflight.joint_limits_from_mjcf`; the only workspace fact is the model's
+own desk surface height. No threshold here is tuned or invented.
 
 ## The judge
 
