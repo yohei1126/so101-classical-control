@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from typing import Final
+from typing import Any, Final
 
 import numpy as np
 
@@ -28,7 +28,9 @@ from ..sim.push_grasp_scene import push_grasp_scene_xml_path
 
 __all__ = [
     "DEFAULT_DT_S",
+    "SkillPlan",
     "SkillResult",
+    "SkillSegment",
     "TrajectoryBuilder",
     "arm_joint_limits",
     "joint_vector",
@@ -111,6 +113,53 @@ class SkillResult:
     measured_rad: dict[str, list[float]] | None = None
     timestamps_s: tuple[float, ...] = ()
     detail: dict[str, float] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class SkillSegment:
+    """One joint-space segment of a planned skill: its endpoint, duration, phase."""
+
+    q_end: tuple[float, ...]
+    duration_s: float
+    phase: str
+
+
+@dataclass(frozen=True)
+class SkillPlan:
+    """Pure planning output for a skill: no commands, no motion.
+
+    :meth:`Skill.plan` solves the skill's IK from the current backend state and
+    returns this value without commanding joints or stepping the simulation. The
+    endpoints in :attr:`segments` are the commanded rest-to-rest segment targets,
+    so they are the joint targets a preview reports to the safety gate.
+
+    ``ok`` is ``False`` when planning failed (for example an unreachable IK); the
+    caller then records a failed outcome and never executes the skill.
+    """
+
+    name: str
+    ok: bool
+    reason: str
+    segments: tuple[SkillSegment, ...] = ()
+    detail: dict[str, float] = field(default_factory=dict)
+    data: dict[str, Any] = field(default_factory=dict)
+
+    def build_trajectory(
+        self, q_start: np.ndarray, dt_s: float = DEFAULT_DT_S
+    ) -> JointTrajectory:
+        """Digitise the planned segments into a :class:`JointTrajectory` from ``q_start``."""
+        builder = TrajectoryBuilder(q_start, dt_s)
+        for segment in self.segments:
+            q_end = np.asarray(segment.q_end, dtype=np.float64)
+            builder.add_segment(q_end, segment.duration_s, segment.phase)
+        return builder.build()
+
+    def waypoints(self) -> tuple[dict[str, float], ...]:
+        """Return the segment endpoints as joint-name to radians mappings."""
+        return tuple(
+            {name: float(value) for name, value in zip(JOINT_NAMES, segment.q_end, strict=True)}
+            for segment in self.segments
+        )
 
 
 class TrajectoryBuilder:

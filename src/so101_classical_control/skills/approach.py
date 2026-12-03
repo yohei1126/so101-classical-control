@@ -21,8 +21,9 @@ from ..sim.push_grasp_scene import BOOK_HALF_EXTENTS_M
 from .base import (
     DEFAULT_DT_S,
     DEFAULT_TILT_RAD,
+    SkillPlan,
     SkillResult,
-    TrajectoryBuilder,
+    SkillSegment,
     arm_joint_limits,
     joint_vector,
     pinch_position,
@@ -55,14 +56,10 @@ class ApproachSkill:
 
     name = "approach"
 
-    def run(
-        self,
-        backend: SimBackend,
-        params: ApproachParams | None = None,
-        *,
-        dt_s: float = DEFAULT_DT_S,
-        on_step: Callable[[int], None] | None = None,
-    ) -> SkillResult:
+    def plan(
+        self, backend: SimBackend, params: ApproachParams | None = None
+    ) -> SkillPlan:
+        """Plan the approach from the current state without moving the arm."""
         params = params or ApproachParams()
         limits = arm_joint_limits()
         book = backend.get_body_pose("book")
@@ -84,27 +81,47 @@ class ApproachSkill:
         direction = radial_tilt_direction(target, params.tilt_rad)
         solution = solve_with_inset(target, direction, q0[: len(ARM_JOINT_NAMES)], limits)
         if not solution.success:
-            return SkillResult(
+            return SkillPlan(
                 self.name,
                 False,
                 f"approach IK unreachable: pos_err={solution.position_error_m:.4f} m, "
                 f"dir_err={solution.direction_error:.4f}",
-                trajectory=None,
                 detail={
                     "position_error_m": float(solution.position_error_m),
                     "direction_error": float(solution.direction_error),
                 },
             )
 
-        builder = TrajectoryBuilder(q0, dt_s)
-        builder.add_segment(
-            np.append(solution.joint_angles, GRIPPER_OPEN_RAD), params.duration_s, "approach"
+        q_end = np.append(solution.joint_angles, GRIPPER_OPEN_RAD)
+        return SkillPlan(
+            self.name,
+            True,
+            "approach planned",
+            segments=(
+                SkillSegment(tuple(float(value) for value in q_end), params.duration_s, "approach"),
+            ),
+            data={"q0": q0, "target": target, "tilt_rad": params.tilt_rad},
         )
-        trajectory = builder.build()
+
+    def run(
+        self,
+        backend: SimBackend,
+        params: ApproachParams | None = None,
+        *,
+        dt_s: float = DEFAULT_DT_S,
+        on_step: Callable[[int], None] | None = None,
+    ) -> SkillResult:
+        params = params or ApproachParams()
+        plan = self.plan(backend, params)
+        if not plan.ok:
+            return SkillResult(self.name, False, plan.reason, trajectory=None, detail=plan.detail)
+
+        trajectory = plan.build_trajectory(plan.data["q0"], dt_s)
         commanded, measured, timestamps = execute_trajectory(
             backend, trajectory, on_step=on_step
         )
 
+        target = plan.data["target"]
         measured_arm = np.array([measured[name][-1] for name in ARM_JOINT_NAMES])
         reached = pinch_position(measured_arm)
         residual = float(np.linalg.norm(target - reached))
@@ -122,5 +139,5 @@ class ApproachSkill:
             commanded_rad=commanded,
             measured_rad=measured,
             timestamps_s=tuple(timestamps),
-            detail={"residual_m": residual, "tilt_rad": math.degrees(params.tilt_rad)},
+            detail={"residual_m": residual, "tilt_rad": math.degrees(plan.data["tilt_rad"])},
         )

@@ -7,9 +7,12 @@ turns a language instruction into a sequence of named skills, checks that
 sequence before anything moves, runs it, and asks a multimodal judge whether the
 task succeeded. On failure the loop retries **exactly once** and then stops.
 
-Everything here is offline. The tests and the demo use a scripted LLM, a scripted
-judge, a fake executor, and synthetic images. No model is called, no network is
-touched, and no hardware moves. Nothing in this page is a robot result.
+Everything here is offline. The tests and the scripted demo use a scripted LLM,
+a scripted judge, a fake executor, and synthetic images. No model is called, no
+network is touched, and no hardware moves. The `SimBackend` adapter described
+below instead drives the real simulation with the concrete skills and a
+**measured** judge; it is still simulation only. Nothing in this page is a robot
+result.
 
 ## Goals, and what is intentionally not measured
 
@@ -30,11 +33,11 @@ touched, and no hardware moves. Nothing in this page is a robot result.
 - A trial log records the plan, the gate decision, the judge output, and whether
   a retry ran.
 
-What is **not** measured, and why: pick-and-place success rate, timing, and
-hardware behavior. This layer is plumbing plus a scripted demo; it does not
-implement or run the concrete skills. The sibling change for Issue #53 provides
-the concrete `push`/`grasp` skills, and no adapter to them exists yet (see
-"Merge order" below).
+What is **not** measured, and why: real-robot behavior, timing, and a
+pick-and-place success rate. The scripted demo is plumbing; the `SimBackend`
+adapter runs the concrete #53 skills in simulation only. The sibling change for
+Issue #53 provides those concrete `push`/`grasp` skills, and
+`agent/sim_executor.py` now binds them (see "SimBackend adapter" below).
 
 ## Layout
 
@@ -49,6 +52,8 @@ the concrete `push`/`grasp` skills, and no adapter to them exists yet (see
 | `executor.py` | `FakeSkillExecutor`: scripted outcomes, in-limit previews, full call log. |
 | `loop.py` | `run_agent` (plan -> gate -> execute -> judge -> one retry) and `write_trial`. |
 | `demo.py` | `python -m so101_classical_control.agent.demo`: scripted two-attempt demo. |
+| `sim_executor.py` | `SimSkillExecutor`: binds the Protocol to the #53 skills on `SimBackend`. |
+| `sim_demo.py` | `python -m so101_classical_control.agent.sim_demo`: simulated failure-then-retry demo. |
 
 ## Safety model
 
@@ -126,25 +131,71 @@ reads the key from `GEMINI_API_KEY`. CI never sets `allow_network=True` and neve
 sets the key, so the adapter is never exercised over the network; the unit tests
 use a fake transport.
 
-## Merge order and the #53 skills
+## SimBackend adapter and simulated demo
 
-This package is independent of the Issue #53 concrete skills. It defines its own
-`SkillExecutor` Protocol in a **new** package, `agent/`, and does not import or
-edit `skills/`. A later, small adapter can bind `SkillExecutor` to the #53
-skills:
+`src/so101_classical_control/agent/sim_executor.py` provides `SimSkillExecutor`,
+which implements the `SkillExecutor` Protocol on a `SimBackend` driving the
+push-then-grasp scene. One `run_agent` call then runs
+`plan -> gate -> execute -> judge -> one retry` against the real simulation. The
+skills are reused rather than reimplemented: the preview and the execution share
+each skill's pure `Skill.plan()`.
 
-```python
-class SkillsExecutor:
-    def __init__(self, backend): ...
-    @property
-    def skill_names(self) -> tuple[str, ...]: return ("approach", "push", "grasp", "place")
-    def joint_targets_preview(self, skill, params): ...  # from the #53 planner, no motion
-    def execute(self, skill, params): ...                # command the backend, return SkillOutcome
-    def capture_images(self): return {"top_cam": ..., "wrist_cam": ...}
+- `skill_names` is `("approach", "push", "grasp")`. There is no `place` skill, so
+  a `place` step is rejected by the gate as not implemented.
+- `joint_targets_preview` returns the skill's commanded IK segment endpoints, not
+  every `0.02 s` trajectory sample. It commands no joints, steps no physics, and
+  changes neither the book pose nor `backend.time_s`; the tests assert a
+  book-pose/joint/time checksum before and after every preview.
+- `execute` runs the concrete `ApproachSkill` / `PushSkill` / `GraspSkill` and
+  maps the measured `SkillResult` to a `SkillOutcome`. An unreachable IK or a
+  skill failure is a failed outcome, never a success.
+- `capture_images` returns the backend's `top_cam` and `wrist_cam` RGB frames.
+- Parameters are a flat mapping of JSON scalars. An empty mapping uses the skill
+  defaults. A name the skill does not accept, a wrong value type, or a tuple-only
+  field such as `target_pinch_m` raises `SkillExecutionError`, so the adapter
+  fails closed.
+
+The grasp is the #53 classical simulation stand-in for the ACT policy. Nothing
+in this section is a robot result.
+
+### Failure-then-retry demo
+
+```bash
+MUJOCO_GL=osmesa uv run --frozen python -m so101_classical_control.agent.sim_demo --out <dir>
 ```
 
-Because both sides only meet at the Protocol, the two changes merge in either
-order without touching each other's files.
+The demo makes exactly one `run_agent` call with `StubLLM` as the planner and a
+**measured** judge (`MeasuredGraspJudge`). The judge reads the book rise from the
+backend and requires every executed skill to succeed, so a scripted response
+cannot disagree with the simulation.
+
+1. The first plan is a grasp-only `GraspParams(in_place=True)` attempt at the
+   starting layout. It does not lift the book, so it fails honestly and visibly.
+2. The one retry plans `approach -> push -> grasp` and lifts the book.
+
+The scene is **not** reset between attempts: the retry plans and executes from
+the displaced layout the failed grasp left behind, and succeeds from that state.
+The demo writes `trial.json`, per-attempt `top_cam` / `wrist_cam` PNGs, and
+`trial.gif` animating `top_cam` across both attempts. `--out` defaults to
+`results/agent_sim_demo` (gitignored). It exits non-zero when the trial does not
+end in success.
+
+### Measured demo result (commit `5013395`)
+
+One deterministic run at commit `5013395` on this machine with `MUJOCO_GL=egl`;
+values are read from simulation state, not invented. They are a single run, not
+a success rate.
+
+| Quantity | Value |
+|---|---|
+| First attempt (`grasp`, in place) | failed, book rise `-0.0001 m` |
+| Retry plan | `approach -> push -> grasp` |
+| Retry grasp lift | `0.0517 m` |
+| Final book rise vs start (judge) | `0.0516 m` |
+| `final_success` | `true` |
+
+Re-running the same code gives the same final book pose
+(`tests/test_sim_skill_executor.py::test_retry_path_is_deterministic`).
 
 ## Trial log
 
@@ -188,3 +239,15 @@ performance measurement.
   raises;
 - the offline demo (trial log + multi-frame GIF);
 - a socket/`urllib` tripwire proving the loop and demo never open a connection.
+
+`tests/test_sim_skill_executor.py` covers the `SimBackend` adapter on the
+push-then-grasp scene: the three advertised skill names, previews that leave the
+book pose, joints, and time unchanged and issue no command, measured
+success/failure mapping (including an unreachable IK), the absent `place` skill,
+unknown and tuple-only parameters failing closed, image capture from both
+cameras, a full one-call failure-then-retry, gate rejection of a `place` step and
+an unreachable parameter with zero commands and no motion, measured book lift
+matching the verdict, determinism of the retry path, and a network tripwire.
+
+The simulated demo itself is not run by `pytest` beyond the loop assertions
+above (it renders frames), so the full suite stays fast and headless.
