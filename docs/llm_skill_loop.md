@@ -148,12 +148,33 @@ each skill's pure `Skill.plan()`.
   book-pose/joint/time checksum before and after every preview.
 - `execute` runs the concrete `ApproachSkill` / `PushSkill` / `GraspSkill` and
   maps the measured `SkillResult` to a `SkillOutcome`. An unreachable IK or a
-  skill failure is a failed outcome, never a success.
+  skill failure is a failed outcome, never a success. An unexpected
+  `ValueError` from the backend (for example a negative duration that reached
+  `SimBackend.step`) is re-raised as `SkillExecutionError`, so a missed range is
+  a recorded failed attempt rather than a crash of the loop.
 - `capture_images` returns the backend's `top_cam` and `wrist_cam` RGB frames.
 - Parameters are a flat mapping of JSON scalars. An empty mapping uses the skill
-  defaults. A name the skill does not accept, a wrong value type, or a tuple-only
-  field such as `target_pinch_m` raises `SkillExecutionError`, so the adapter
-  fails closed.
+  defaults. A name the skill does not accept, a wrong value type, a tuple-only
+  field such as `target_pinch_m`, a negative duration or hold time, or an
+  `n_waypoints` below the push skill's minimum of 2 raises
+  `SkillExecutionError` while the params are built, so the adapter fails closed.
+  Because `_build_params` also backs `joint_targets_preview`, an invalid value
+  makes the preview fail and the gate rejects the whole plan with zero commands
+  issued (`preview failed (...)` is recorded as a violation); a zero duration or
+  hold time stays allowed.
+
+### Preview versus execute state
+
+The gate previews every step of a plan *before* any step executes. A later skill
+(`push` or `grasp`) is therefore planned from the backend state at preview time,
+which for a whole-plan pre-execution gate is the initial book pose and arm
+configuration. `execute` then calls `Skill.plan` again after earlier skills have
+moved the arm and the book, so the waypoints it commands can differ from the ones
+the gate checked. This is a documented gap, not hidden: the gate is a
+joint-limit and workspace check on each skill's IK endpoints from the state it
+sees, not a contact-physics simulation. The tests measure it on this scene
+(`grasp` previewed at the start versus after `approach -> push`) and confirm a
+post-skill preview matches the fresh plan the following execute would use.
 
 The grasp is the #53 classical simulation stand-in for the ACT policy. Nothing
 in this section is a robot result.

@@ -21,12 +21,35 @@ Invariants kept by this adapter:
   :class:`~so101_classical_control.skills.base.SkillResult` to a
   :class:`~so101_classical_control.agent.interfaces.SkillOutcome`. An unreachable
   IK or a skill failure becomes a failed outcome; it is never reported as success.
+  An unexpected ``ValueError`` from the backend (for example a negative duration
+  that reached ``SimBackend.step``) is re-raised as a
+  :class:`~so101_classical_control.agent.interfaces.SkillExecutionError`, so a
+  missed range becomes a recorded failed attempt instead of crashing the loop.
 * Parameters are a flat mapping of JSON scalars. An empty mapping uses the skill's
-  defaults. A name the skill does not accept, or a value of the wrong type, makes
-  the adapter fail closed by raising
-  :class:`~so101_classical_control.agent.interfaces.SkillExecutionError`.
-  Tuple-valued skill fields such as ``ApproachParams.target_pinch_m`` are not
-  accepted, because the planner only emits JSON scalars.
+  defaults. A name the skill does not accept, a value of the wrong type, a
+  negative duration or hold time, or an ``n_waypoints`` below the push skill's
+  minimum of 2 makes the adapter fail closed by raising
+  :class:`~so101_classical_control.agent.interfaces.SkillExecutionError` while
+  building the params. Because the preview builds the same params, an invalid
+  value also makes the preview fail, so the gate rejects the whole plan with
+  zero commands issued. Tuple-valued skill fields such as
+  ``ApproachParams.target_pinch_m`` are not accepted, because the planner only
+  emits JSON scalars.
+
+Preview versus execute state
+----------------------------
+
+The gate previews every step of a plan *before* any step executes, so a later
+skill (``push`` or ``grasp``) is planned from the backend state at preview time:
+for a whole-plan pre-execution gate, the initial book pose and arm
+configuration. :meth:`execute` then calls ``Skill.plan`` again after earlier
+skills have moved the arm and the book, so its commanded waypoints can differ
+from what the gate checked. This is a documented gap, not a defect that is
+hidden: the gate is a joint-limit and workspace check on each skill's IK
+endpoints from the state it sees, not a simulation of contact physics. The tests
+measure the gap on this scene (``grasp`` previewed at the start versus after
+``approach -> push``) and confirm that a post-skill preview matches the fresh
+plan the following execute would use.
 
 The grasp is a classical simulation stand-in for the ACT policy used on the
 physical arm. This is not a robot result.
@@ -103,6 +126,27 @@ _BOOL_PARAMS: Final[Mapping[str, frozenset[str]]] = {
     "grasp": frozenset({"in_place"}),
 }
 
+#: Float parameters that are durations or hold times, seconds. These must be
+#: non-negative: a negative value would make ``SimBackend.step`` raise, and the
+#: trajectory builder would otherwise quietly clamp it to two steps. Zero stays
+#: allowed because ``step(0)`` is a legal no-op.
+_NON_NEGATIVE_FLOAT_PARAMS: Final[frozenset[str]] = frozenset(
+    {
+        "duration_s",
+        "hold_s",
+        "descent_duration_s",
+        "push_step_duration_s",
+        "retract_duration_s",
+        "close_duration_s",
+        "lift_duration_s",
+    }
+)
+
+#: Minimum accepted value for integer parameters. ``n_waypoints`` must be at
+#: least 2, the minimum the push skill uses; a smaller value would be silently
+#: clamped and the preview would not reflect the command.
+_MIN_INT_PARAMS: Final[Mapping[str, int]] = {"n_waypoints": 2}
+
 
 def _is_number(value: Any) -> bool:
     """Whether ``value`` is a non-bool int or float (JSON numeric scalar)."""
@@ -166,9 +210,21 @@ def _build_params(skill: str, params: Mapping[str, Any]) -> Any:
         if name in allowed_bool:
             values[name] = _coerce_bool(skill, name, value)
         elif name in allowed_int:
-            values[name] = _coerce_int(skill, name, value)
+            number = _coerce_int(skill, name, value)
+            minimum = _MIN_INT_PARAMS.get(name)
+            if minimum is not None and number < minimum:
+                raise SkillExecutionError(
+                    f"skill {skill!r} parameter {name!r} must be at least {minimum}, "
+                    f"got {number}"
+                )
+            values[name] = number
         else:
-            values[name] = _coerce_float(skill, name, value)
+            number = _coerce_float(skill, name, value)
+            if name in _NON_NEGATIVE_FLOAT_PARAMS and number < 0.0:
+                raise SkillExecutionError(
+                    f"skill {skill!r} parameter {name!r} must be non-negative, got {number}"
+                )
+            values[name] = number
 
     if skill == "approach":
         return ApproachParams(**values)
@@ -237,7 +293,11 @@ class SimSkillExecutor:
 
         The preview reuses :meth:`Skill.plan`, which only reads backend state. It
         never commands joints, steps physics, or changes the book pose or
-        ``backend.time_s``.
+        ``backend.time_s``. Because the result depends on the current backend
+        state, previewing a whole plan before execution reports the later steps
+        as planned from that state, which is the initial state for a
+        pre-execution gate; :meth:`execute` re-plans after earlier skills move the
+        arm and book. See the module docstring ("Preview versus execute state").
         """
         self.calls.append({"kind": "preview", "skill": skill, "params": dict(params)})
         if skill not in self._skills:
@@ -266,9 +326,15 @@ class SimSkillExecutor:
                     self._backend.get_camera_image("top_cam")
                 )
 
-        result = self._skills[skill].run(
-            self._backend, built, dt_s=self._dt_s, on_step=on_step
-        )
+        try:
+            result = self._skills[skill].run(
+                self._backend, built, dt_s=self._dt_s, on_step=on_step
+            )
+        except ValueError as error:
+            # A range the adapter did not catch (e.g. a negative duration reaching
+            # backend.step) becomes a recorded failed outcome, not a crash of the
+            # loop. ``run_agent`` only catches SkillExecutionError.
+            raise SkillExecutionError(str(error)) from error
         return SkillOutcome(
             skill=result.skill,
             success=bool(result.success),
