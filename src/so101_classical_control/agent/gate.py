@@ -5,8 +5,11 @@ returns the joint-space waypoints the skill *would* command without moving
 anything. It then checks each waypoint:
 
 * every arm joint is present (so the tool pose is well defined),
-* every joint target lies inside the MJCF ``jnt_range`` inset by
+* every named joint (the five arm joints and ``gripper``) lies inside the MJCF
+  ``jnt_range`` inset by
   :data:`~so101_classical_control.eval.preflight.SOFT_LIMIT_INSET_RAD`,
+* no joint name outside :data:`so101_classical_control.backend.JOINT_NAMES` is
+  present, so a misspelled joint cannot slip a target past the checks,
 * the forward-kinematics tool position lies inside the documented workspace box
   (:class:`~.workspace.WorkspaceBounds`).
 
@@ -23,6 +26,7 @@ from typing import Final
 
 import numpy as np
 
+from ..backend import JOINT_NAMES
 from ..eval.preflight import SOFT_LIMIT_INSET_RAD, joint_limits_from_mjcf
 from ..kinematics import ARM_JOINT_NAMES, forward_kinematics
 from ..sim.scene import scene_xml_path
@@ -111,6 +115,8 @@ class SafetyGate:
                 problems.append(f"{joint}={value!r} is not finite")
                 continue
             values[joint] = value
+        unknown = sorted(set(waypoint) - set(JOINT_NAMES))
+        problems.extend(f"unknown joint {joint!r}" for joint in unknown)
         if problems:
             return problems
 
@@ -125,6 +131,29 @@ class SafetyGate:
                     f"{joint}={value:.6f} rad outside "
                     f"[{low + self.inset_rad:.6f}, {high - self.inset_rad:.6f}] rad"
                 )
+
+        # The gripper is not part of the arm chain (it does not move the tool
+        # pose), but it is still a commanded joint and must respect its range.
+        if "gripper" in waypoint:
+            gripper = waypoint["gripper"]
+            if isinstance(gripper, bool) or not isinstance(gripper, int | float):
+                problems.append(f"gripper={gripper!r} is not a number")
+            elif not math.isfinite(float(gripper)):
+                problems.append(f"gripper={gripper!r} is not finite")
+            else:
+                limit = self.joint_limits.get("gripper")
+                if limit is None:
+                    problems.append("gripper: no limit supplied to the gate")
+                else:
+                    low, high = limit
+                    value = float(gripper)
+                    if not (
+                        low + self.inset_rad - _EPS <= value <= high - self.inset_rad + _EPS
+                    ):
+                        problems.append(
+                            f"gripper={value:.6f} rad outside "
+                            f"[{low + self.inset_rad:.6f}, {high - self.inset_rad:.6f}] rad"
+                        )
         if problems:
             return problems
 

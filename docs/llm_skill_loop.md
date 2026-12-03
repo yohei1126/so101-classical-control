@@ -66,10 +66,12 @@ any command, and there is no other path to a joint command in this package.
    `SkillExecutor.joint_targets_preview(skill, params)` and checks each returned
    joint mapping:
    - all five arm joints are present and finite;
-   - every joint target is inside the MJCF `jnt_range` inset by
+   - every named joint (the five arm joints and `gripper`) is inside the MJCF
+     `jnt_range` inset by
      [`SOFT_LIMIT_INSET_RAD`](../src/so101_classical_control/eval/preflight.py)
      (1e-3 rad), the same margin the MuJoCo preflight applies to commanded
-     targets;
+     targets; a joint name outside `JOINT_NAMES` is rejected, so a misspelled key
+     cannot slip a target past the check;
    - the forward-kinematics tool position is inside `WorkspaceBounds`: within the
      reachable radius (`SO101_WORKSPACE_RADIUS_BOUND`, derived from the DH link
      lengths) and at or above the desk top surface (`z = 0` in the `baseframe`).

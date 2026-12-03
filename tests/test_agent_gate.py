@@ -138,6 +138,29 @@ def test_gate_inset_is_rejected_at_exact_limit() -> None:
     assert SOFT_LIMIT_INSET_RAD > 0
 
 
+def test_gate_rejects_gripper_out_of_range() -> None:
+    # The gripper is a commanded joint with its own hinge range; a target far
+    # outside it must be rejected even though it does not move the tool pose.
+    gate = gate_for_scene()
+    waypoint = {name: 0.0 for name in ARM_JOINT_NAMES}
+    waypoint["gripper"] = 5.0
+    executor = FakeSkillExecutor(previews={"approach": (waypoint,)})
+    decision = gate.check(Plan((SkillStep("approach"),)), executor)
+    assert decision.allowed is False
+    assert any("gripper" in v for v in decision.violations)
+
+
+def test_gate_rejects_unknown_joint_name() -> None:
+    # A misspelled joint must not slip a target past the checks.
+    gate = gate_for_scene()
+    waypoint = {name: 0.0 for name in ARM_JOINT_NAMES}
+    waypoint["shoulder_pann"] = 0.0
+    executor = FakeSkillExecutor(previews={"approach": (waypoint,)})
+    decision = gate.check(Plan((SkillStep("approach"),)), executor)
+    assert decision.allowed is False
+    assert any("unknown joint" in v for v in decision.violations)
+
+
 def test_workspace_bounds_default_facts() -> None:
     assert DEFAULT_WORKSPACE.reach_radius_m == SO101_WORKSPACE_RADIUS_BOUND
     assert DEFAULT_WORKSPACE.z_floor_m == 0.0
