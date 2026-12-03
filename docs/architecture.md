@@ -14,6 +14,8 @@ All source code is located under `src/so101_classical_control/`. The repository 
 - `eval` — Evaluation metrics and experiment runners.
 - `skills` — Composable classical-control skills for the Issue #53 push-then-grasp task (`approach`, `push`, `grasp`), plus `run_push_then_grasp` and a headless demo. Built on `planning` and `control`; runs on `SimBackend` only. The grasp is a classical simulation stand-in for the ACT policy. See [push_grasp.md](push_grasp.md).
 
+The `agent/` package above these libraries turns a language instruction into a gated skill sequence (Issue #54). Its `SimSkillExecutor` (`agent/sim_executor.py`) binds the `SkillExecutor` Protocol to the `skills` package on `SimBackend`; the preview and the execution share each skill's pure `Skill.plan()`, and `agent/sim_demo.py` runs one failure-then-success retry. See [llm_skill_loop.md](llm_skill_loop.md).
+
 Three of the nine subpackages (`perception`, `planning`, and `control`) are currently scaffold stubs. Specific APIs, classes, command-line interfaces, or features in those packages are not yet implemented.
 
 A thin goal-level layer sits above the means libraries: `src/so101_classical_control/goals.py`. Public names there describe the task (for example `locate_gripper_from_joint_angles`, `reach_target_pose`, `locate_sponge_in_base_frame`) and call existing helpers in `kinematics/` and `calibration/` plus the `modern_robotics` package. Each public function's docstring cites a Modern Robotics section, the matching lecture, and the means it calls. This is a module of the top-level package, not a subpackage of its own.
