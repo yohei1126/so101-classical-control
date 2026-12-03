@@ -19,13 +19,14 @@ import pytest
 
 from so101_classical_control.agent import SIM_SKILL_NAMES, SimSkillExecutor, sim_demo
 from so101_classical_control.agent.gate import gate_for_scene
-from so101_classical_control.agent.interfaces import SkillExecutionError
+from so101_classical_control.agent.interfaces import SkillExecutionError, SkillOutcome
 from so101_classical_control.agent.llm import StubLLM
 from so101_classical_control.agent.loop import run_agent
 from so101_classical_control.agent.planner import SkillPlanner
 from so101_classical_control.backend import JOINT_NAMES
 from so101_classical_control.sim import SimBackend
 from so101_classical_control.sim.push_grasp_scene import push_grasp_scene_xml_path
+from so101_classical_control.skills import GraspParams, GraspSkill
 
 _SCENE = push_grasp_scene_xml_path()
 
@@ -77,6 +78,21 @@ def _run_failure_then_retry(backend: SimBackend):
         gate_for_scene(_SCENE),
     )
     return record, executor, judge
+
+
+def _run_single_plan(backend: SimBackend, plan: dict):
+    """Run one scripted plan through :func:`run_agent`; return (record, executor)."""
+    executor = SimSkillExecutor(backend)
+    llm = StubLLM([json.dumps(plan)])
+    judge = sim_demo.MeasuredGraspJudge(backend, float(backend.get_body_pose("book")[2, 3]))
+    record = run_agent(
+        _INSTRUCTION,
+        executor,
+        SkillPlanner(llm),
+        judge,
+        gate_for_scene(_SCENE),
+    )
+    return record, executor
 
 
 def test_skill_names_are_the_three_implemented_skills(backend) -> None:
@@ -228,14 +244,75 @@ def test_failure_then_retry_in_one_run_agent_call(backend) -> None:
 
 def test_measured_lift_matches_the_verdict(backend) -> None:
     initial_z = float(backend.get_body_pose("book")[2, 3])
-    judge = sim_demo.MeasuredGraspJudge(backend, initial_z)
-    record, _, _ = _run_failure_then_retry(backend)
+    record, executor, judge = _run_failure_then_retry(backend)
     final_rise = float(backend.get_body_pose("book")[2, 3]) - initial_z
-    assert record.attempts[1].judge["success"] is True
+
+    # Re-judge the recorded retry from the images and outcomes the loop produced,
+    # and check the verdict agrees with the trial record and the measured rise.
+    retry_outcomes = tuple(SkillOutcome(**outcome) for outcome in record.attempts[1].outcomes)
+    verdict = judge.judge(_INSTRUCTION, executor.captures[1], retry_outcomes)
+    assert verdict.to_dict() == record.attempts[1].judge
+    assert verdict.success is True
     assert final_rise >= sim_demo.GRASP_LIFT_MIN_M
+    assert final_rise == pytest.approx(
+        float(record.attempts[1].judge["reason"].split("book rise ")[1].split(" m")[0]),
+        abs=1e-4,
+    )
+
     # The first attempt genuinely did not lift the book.
     assert record.attempts[0].judge["success"] is False
-    assert judge is not None
+
+
+@pytest.mark.parametrize(
+    ("skill", "params"),
+    [
+        ("grasp", {"hold_s": -1}),
+        ("approach", {"duration_s": -1}),
+        ("push", {"n_waypoints": 0}),
+        ("push", {"n_waypoints": 1}),
+    ],
+)
+def test_invalid_ranges_fail_closed_and_do_not_crash(backend, skill, params) -> None:
+    executor = SimSkillExecutor(backend)
+    with pytest.raises(SkillExecutionError):
+        executor.joint_targets_preview(skill, params)
+    with pytest.raises(SkillExecutionError):
+        executor.execute(skill, params)
+
+    # Through run_agent the gate rejects the plan with zero commands and no raise.
+    plan = {"steps": [{"skill": skill, "params": params}]}
+    record, run_executor = _run_single_plan(backend, plan)
+    assert record.attempts[0].gate["allowed"] is False
+    assert record.attempts[0].commands_issued == 0
+    assert run_executor.executed_skills == []
+
+
+def test_zero_durations_stay_allowed(backend) -> None:
+    executor = SimSkillExecutor(backend)
+    # step(0) is a legal no-op, so zero stays an accepted value.
+    assert len(executor.joint_targets_preview("approach", {"duration_s": 0.0})) == 1
+    assert len(executor.joint_targets_preview("grasp", {"hold_s": 0.0})) == 4
+
+
+def test_preview_gap_between_start_and_post_push_state(backend) -> None:
+    executor = SimSkillExecutor(backend)
+    before = _checksum(backend)
+
+    start_preview = executor.joint_targets_preview("grasp", {})
+    _assert_unchanged(before, _checksum(backend))
+
+    assert executor.execute("approach", {}).success is True
+    assert executor.execute("push", {}).success is True
+
+    post_push_preview = executor.joint_targets_preview("grasp", {})
+    # The measured gap on this scene: the post-push grasp is planned from the
+    # moved book/arm, so at least one joint target differs from the start preview.
+    assert post_push_preview != start_preview
+
+    # The post-push preview matches the fresh plan a following execute would use.
+    fresh = GraspSkill().plan(backend, GraspParams())
+    assert fresh.ok is True
+    assert fresh.waypoints() == post_push_preview
 
 
 def test_gate_rejects_place_with_zero_commands_and_no_motion(backend) -> None:
