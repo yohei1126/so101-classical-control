@@ -1,6 +1,6 @@
 # Comparison preflight
 
-Issue [#36](https://github.com/yohei1126/so101-classical-control/issues/36). The Applied2 comparison of the Applied1 ACT policy with classical control on the layout39 sponge-to-paper task is only meaningful if both sides ran under the same, recorded conditions. This page describes the three pieces that enforce that. All of it lives in `src/so101_classical_control/eval/`.
+Issue [#36](https://github.com/yohei1126/so101-manipulation/issues/36). The Applied2 comparison of the Applied1 ACT policy with classical control on the layout39 sponge-to-paper task is only meaningful if both sides ran under the same, recorded conditions. This page describes the three pieces that enforce that. All of it lives in `src/so101_classical_control/eval/`.
 
 ACT is compared with classical control on the real robot only (this is the scope of the comparison; the record schema does not enforce it). MuJoCo is used for the classical-control precheck and for joint-limit checks. No result in this repository is an ACT or real-robot measurement; the metric fields are filled by the caller.
 

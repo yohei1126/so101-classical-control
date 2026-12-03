@@ -47,7 +47,7 @@ The `real/` subpackage contains hardware interfaces:
 
 ## Backend Architecture
 
-The shared backend interface was implemented under Issue [#4](https://github.com/yohei1126/so101-classical-control/issues/4).
+The shared backend interface was implemented under Issue [#4](https://github.com/yohei1126/so101-manipulation/issues/4).
 
 `RobotBackend` is an abstract base class defined in `src/so101_classical_control/backend.py`. Application code should depend on this module only. It does not import MuJoCo or any hardware/network library, allowing the same control code to run on simulation now and on the physical arm later.
 

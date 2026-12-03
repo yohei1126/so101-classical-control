@@ -204,7 +204,7 @@
     ]
   },
   "q": {
-    "source": "Issue #24 (https://github.com/yohei1126/so101-classical-control/issues/24): FK joint vectors for fk.q0..fk.q4",
+    "source": "Issue #24 (https://github.com/yohei1126/so101-manipulation/issues/24): FK joint vectors for fk.q0..fk.q4",
     "units": "rad",
     "joint_names": [
       "shoulder_pan",

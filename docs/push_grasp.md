@@ -1,6 +1,6 @@
 # Push then grasp (simulation)
 
-Issue [#53](https://github.com/yohei1126/so101-classical-control/issues/53).
+Issue [#53](https://github.com/yohei1126/so101-manipulation/issues/53).
 
 This page describes a simulation-only extension of the sponge-to-paper task: a
 flat book starts on a board away from its edge, a classical **push** skill slides
