@@ -38,19 +38,25 @@ These constants live in `sim/push_grasp_scene.py`
 ### An in-place grasp on the starting layout does not lift the book
 
 The book lies flat on the solid board, away from the edge. Aiming the same
-`GraspSkill` motion at the book's centroid where it lies on the board (jaws
-straddling its 6 cm width, `GraspParams(in_place=True)`) closes the jaws on the
-book but does not lift it: the measured rise is `-0.0001 m`, below the `0.03 m`
-threshold, so `success = false`. This is what the test
-`test_starting_layout_grasp_aimed_at_the_book_does_not_lift_it` measures. It is
-the measured motivation for the push, and it is the only in-place claim made
+`GraspSkill` motion at the book's centroid where it lies on the board
+(`GraspParams(in_place=True)`) closes the jaws on the book but does not lift it.
+The in-place target is the book centroid, with no `jaw_y_offset_m`; that offset
+is applied only by the edge grasp.
+
+Measured at commit `d04b1e9` with `MUJOCO_GL=egl`: `GraspParams(in_place=True)`
+returns `success = false` with `lift_m = -0.00010775542021090531` (about
+`-0.0001 m`), below the `0.03 m` threshold. The book after the attempt was at
+about `(0.2404, 0.0197, 0.0299)` m, so the jaws did contact it. This is what the
+test `test_starting_layout_grasp_aimed_at_the_book_does_not_lift_it` measures. It
+is the measured motivation for the push, and it is the only in-place claim made
 here: no claim is made that the board "blocks" the jaws. The grasp as written
 simply does not lift the book before the push.
 
-Measured at commit `c636991`, and re-measured by the test above on the current
-code with the same result: the in-place run returns `success = false` with a book
-rise of `-0.0001 m`. After the push, the same grasp lifts the book (see
-[Measured results](#measured-results-commit-c636991)).
+The centroid-aimed in-place motion was introduced in `d04b1e9`. The older
+in-place figure belongs to a different experiment: commit `c636991` had no
+`GraspParams(in_place=True)`, and its in-place run used the default (edge) grasp
+aimed at empty space past the book. After the push, the same grasp lifts the
+book (see [Measured results](#measured-results-commit-c636991)).
 
 ## Skills
 
@@ -177,9 +183,11 @@ margin of `1.2320 N*m`.
 
 ## Measured results (commit `c636991`)
 
-One composed run on this machine with `MUJOCO_GL=egl`; values are read from
-simulation state, not invented. They are a single deterministic run, not a
-success rate.
+One composed run at commit `c636991` on this machine with `MUJOCO_GL=egl`;
+values are read from simulation state, not invented. They are a single
+deterministic run, not a success rate. The composed-run figures were reproduced
+on `d04b1e9` with the same values except the in-place row, whose centroid-aimed
+measurement is from `d04b1e9`.
 
 | Quantity | Value |
 |---|---|
@@ -191,7 +199,7 @@ success rate.
 | Book resting height after push | `0.0299 m` |
 | Grasp lift (held `0.30 s`) | `0.0507 m` |
 | Final book position | `(0.3407, 0.0080, 0.0806)` m |
-| In-place grasp (no push) success / lift | `false` / `-0.0001 m` |
+| In-place grasp (no push) success / lift, measured at `d04b1e9` | `false` / `-0.0001 m` |
 
 Re-running the same code gives the same result (covered by
 `tests/test_push_grasp_skills.py::test_sequence_is_deterministic`).

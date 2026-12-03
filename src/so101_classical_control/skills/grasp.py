@@ -46,6 +46,7 @@ GRASP_LIFT_MIN_M: Final[float] = 0.03
 #: Time, seconds, the book must stay lifted after the lift for the grasp to count.
 GRASP_HOLD_S: Final[float] = 0.3
 #: Offset, metres, of the jaw midpoint along ``+Y`` to straddle the 6 cm book width.
+#: Used only by the edge grasp; the in-place target is the book centroid.
 GRASP_JAW_Y_OFFSET_M: Final[float] = 0.03
 #: Wrist-roll seed, radians, that aligns the jaw opening across the book width.
 GRASP_ROLL_RAD: Final[float] = -1.57
@@ -99,8 +100,9 @@ class GraspSkill:
         leading_edge = float(center[0]) + half_x
         overhang = leading_edge - BOARD_EDGE_X_M
         if params.in_place:
-            # Aim at the book's centroid where it lies on the board, with the jaws
-            # straddling the width, instead of at the edge overhang.
+            # Aim at the book's centroid where it lies on the board, instead of at
+            # the edge overhang. This target does not apply ``jaw_y_offset_m``;
+            # that offset belongs to the edge grasp in the ``else`` branch.
             grasp_x = float(center[0])
             grasp_y = float(center[1])
         else:
